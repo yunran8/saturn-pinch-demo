@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>土星 · 手势演示</title>
+<link rel="stylesheet" href="./styles.css" />
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js" } }
+</script>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+<div id="vignette"></div>
+
+<!-- 准星：手掌在画面里的位置 -->
+<div id="reticle" class="reticle off">
+  <div class="r-ring"></div>
+  <div class="r-dot"></div>
+  <div class="r-tag">捏合选中</div>
+</div>
+
+<!-- 左上：当前视角 -->
+<div id="titleblock">
+  <div class="eyebrow">当前视角</div>
+  <div class="view-name" id="viewName">太阳系</div>
+  <div class="view-en" id="viewEn">SOLAR SYSTEM</div>
+</div>
+
+<!-- 底部提示 -->
+<div id="hintbar"><span id="hint">移动准星对准土星 → 捏合选中</span></div>
+
+<!-- 右下：手势面板 -->
+<aside id="panel">
+  <div class="cam">
+    <video id="cam" playsinline muted autoplay></video>
+    <canvas id="skel" width="320" height="240"></canvas>
+    <div class="cam-off" id="camOff">摄像头未开启</div>
+    <div class="cam-tag" id="camTag">—</div>
+  </div>
+  <div class="rows">
+    <div class="row"><span>姿态</span><b id="gPose">—</b></div>
+    <div class="row"><span>匹配</span><b id="gMatch">—</b></div>
+    <div class="row"><span>帧率</span><b id="fps">—</b></div>
+  </div>
+  <div class="btns">
+    <button id="recalibBtn" class="ghost">重新校准</button>
+    <button id="modeBtn" class="ghost">切到鼠标模式</button>
+  </div>
+</aside>
+
+<!-- 校准引导 -->
+<div id="calib" hidden>
+  <div class="calib-card">
+    <div class="calib-step" id="calibStep">1 / 3</div>
+    <div class="calib-title" id="calibTitle">张开手掌</div>
+    <div class="calib-hint" id="calibHint">五指自然张开，手掌对着摄像头</div>
+    <div class="calib-bar"><div id="calibFill"></div></div>
+    <div class="calib-status" id="calibStatus">等待检测到手…</div>
+    <button id="calibSkip" class="secondary">跳过，用鼠标</button>
+  </div>
+</div>
+
+<!-- 开场 -->
+<div id="intro">
+  <div class="intro-card">
+    <div class="mark">SATURN</div>
+    <h1>土星 · 手势演示</h1>
+    <p class="lead">先用 10 秒让它学一下你的手，之后三个手型各管一件事：</p>
+    <ul class="steps">
+      <li><em>1</em><span><b class="hl-p">捏合</b>（食指+拇指）→ 选中土星 / 解锁下一步</span></li>
+      <li><em>2</em><span><b class="hl-o">手掌张开</b>（布）→ 放大　<b class="hl-f">握拳保持</b> → 退回</span></li>
+      <li><em>3</em><span>每到一个层级，要再捏合一次解锁，之后张开/聚拢才生效</span></li>
+    </ul>
+    <div class="actions">
+      <button id="startCam" class="primary">开启摄像头并校准</button>
+      <button id="startMouse" class="secondary">只用鼠标</button>
+    </div>
+    <p class="tiny">画面只在本机浏览器里处理，不会上传任何数据。</p>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="errbox" hidden></div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,546 @@
+import { SpaceScene } from './scene.js';
+import { HandTracker, buildCalibration } from './hand.js';
+
+/* ============================================================
+   交互层
+
+   手势判定不再依赖我手写的阈值，而是：
+     开机 → 引导用户做三次手型（各 1.5 秒）→ 建标定 → 最近邻分类
+
+   三个手型与动作的对应：
+     捏合     = 太阳系里选中 / 层级里解锁
+     手掌张开 = 放大（解锁后）
+     五指聚拢 = 退回（解锁后）
+
+   每到一个层级都要重新捏合解锁，避免手自然放松时误触。
+   ============================================================ */
+
+const $ = (id) => document.getElementById(id);
+
+const els = {
+  canvas: $('scene'),
+  reticle: $('reticle'),
+  retTag: $('reticle').querySelector('.r-tag'),
+  titleName: $('viewName'),
+  titleEn: $('viewEn'),
+  hintbar: $('hintbar'),
+  hint: $('hint'),
+  panel: $('panel'),
+  cam: $('cam'),
+  skel: $('skel'),
+  camOff: $('camOff'),
+  camTag: $('camTag'),
+  gPose: $('gPose'),
+  gMatch: $('gMatch'),
+  fps: $('fps'),
+  recalibBtn: $('recalibBtn'),
+  modeBtn: $('modeBtn'),
+  intro: $('intro'),
+  startCam: $('startCam'),
+  startMouse: $('startMouse'),
+  toast: $('toast'),
+  errbox: $('errbox'),
+  calib: $('calib'),
+  calibStep: $('calibStep'),
+  calibTitle: $('calibTitle'),
+  calibHint: $('calibHint'),
+  calibFill: $('calibFill'),
+  calibStatus: $('calibStatus'),
+  calibSkip: $('calibSkip'),
+};
+
+/* ---------------- 全局错误可见化 ---------------- */
+
+function showError(msg) {
+  els.errbox.hidden = false;
+  els.errbox.textContent += msg + '\n';
+  document.title = 'ERR · ' + String(msg).slice(0, 80);
+}
+window.addEventListener('error', (e) => showError(`[error] ${e.message}`));
+window.addEventListener('unhandledrejection', (e) => showError(`[reject] ${e.reason?.message || e.reason}`));
+
+/* ---------------- 场景 ---------------- */
+
+const scene = new SpaceScene(els.canvas);
+const tracker = new HandTracker(els.cam, els.skel);
+window.__demo = { scene, tracker, runCalibration };
+
+/* ---------------- 状态 ---------------- */
+
+const view = { w: window.innerWidth, h: window.innerHeight };
+const target = { x: 0.5, y: 0.5 };
+const cur = { x: 0.5, y: 0.5 };
+
+let mode = 'none';
+let overPlanet = false;
+let lastHandAt = 0;
+let cmdLockUntil = 0;
+let firstFrameDone = false;
+let calibrating = false;
+
+let armed = false;
+let armedAt = 0;
+const ARM_MS = 6000;
+
+const CALIB_KEY = 'saturn-gesture-calib-v3';
+
+window.addEventListener('resize', () => {
+  view.w = window.innerWidth;
+  view.h = window.innerHeight;
+});
+
+/* ---------------- 提示 ---------------- */
+
+let toastTimer = 0;
+function toast(text, ms = 2000) {
+  els.toast.textContent = text;
+  els.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.remove('show'), ms);
+}
+
+function setHint(text) {
+  if (els.hint.textContent !== text) els.hint.textContent = text;
+}
+
+function setMode(next) {
+  mode = next;
+  els.panel.classList.toggle('show', next === 'hand');
+  els.modeBtn.textContent = next === 'hand' ? '切到鼠标模式' : '切到手势模式';
+  if (next === 'mouse') {
+    target.x = cur.x;
+    target.y = cur.y;
+  }
+}
+
+/* ---------------- 三个动作 ---------------- */
+
+function doSelect(source) {
+  if (scene.settledLevel !== 0) return false;
+  if (!overPlanet) {
+    toast(source === 'mouse' ? '把准星放到土星上再点' : '先把手掌移到土星上再捏合', 1800);
+    return false;
+  }
+  scene.goTo(1);
+  return true;
+}
+
+function doOpen() {
+  if (scene.settledLevel !== 1) return false;
+  scene.goTo(2);
+  return true;
+}
+
+function doBack() {
+  const lv = scene.settledLevel;
+  if (lv < 1) return false;
+  scene.goTo(lv - 1);
+  return true;
+}
+
+function gestureAction(pose) {
+  const now = performance.now();
+  if (calibrating || !tracker.calib) return;
+  if (now < cmdLockUntil) return;
+  if (armed && now - armedAt > ARM_MS) armed = false;
+
+  const lv = scene.settledLevel;
+  if (lv < 0) return;
+
+  if (pose === 'pinch') {
+    if (lv === 0) {
+      if (doSelect('hand')) {
+        cmdLockUntil = now + 500;
+        armed = false;
+        toast('已选中土星', 1200);
+      }
+    } else {
+      armed = true;
+      armedAt = now;
+      cmdLockUntil = now + 400;
+      toast(lv === 1 ? '已解锁：张开 = 放大，聚拢 = 退回' : '已解锁：聚拢 = 退回', 2000);
+    }
+    return;
+  }
+
+  if (!armed) return;
+
+  let done = false;
+  if (pose === 'open' && lv === 1) done = doOpen();
+  else if (pose === 'fist' && lv >= 1) done = doBack();
+  if (!done) return;
+
+  armed = false;
+  cmdLockUntil = now + 500;
+  toast(pose === 'open' ? '进入土星' : '退回', 1000);
+}
+
+tracker.onMove = (nx, ny) => {
+  if (mode !== 'hand') return;
+  target.x = nx;
+  target.y = ny;
+  lastHandAt = performance.now();
+};
+
+tracker.onPose = (pose) => {
+  if (mode !== 'hand') return;
+  gestureAction(pose);
+};
+
+/* ---------------- 鼠标 / 键盘 ---------------- */
+
+window.addEventListener('mousemove', (e) => {
+  if (mode === 'hand' && performance.now() - lastHandAt < 1200) return;
+  target.x = e.clientX / view.w;
+  target.y = e.clientY / view.h;
+});
+
+window.addEventListener('pointerdown', (e) => {
+  if (mode === 'hand') return;
+  if (e.target.closest('button')) return;
+
+  const now = performance.now();
+  if (now < cmdLockUntil) return;
+
+  let done = false;
+  if (e.button === 2) done = doBack();
+  else if (e.button === 0) {
+    const lv = scene.settledLevel;
+    if (lv === 0) done = doSelect('mouse');
+    else if (lv === 1) done = doOpen();
+    else done = doBack();
+  }
+  if (done) cmdLockUntil = now + 500;
+});
+
+window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+window.addEventListener('keydown', (e) => {
+  const step = 0.02;
+  if (e.key === 'ArrowLeft') target.x -= step;
+  else if (e.key === 'ArrowRight') target.x += step;
+  else if (e.key === 'ArrowUp') target.y -= step;
+  else if (e.key === 'ArrowDown') target.y += step;
+  else if (e.key === ' ' || e.key === 'Enter') {
+    e.preventDefault();
+    const lv = scene.settledLevel;
+    if (lv === 0) doSelect('mouse');
+    else if (lv === 1) doOpen();
+  } else if (e.key === 'Escape' || e.key === 'Backspace') {
+    e.preventDefault();
+    doBack();
+  } else return;
+  target.x = Math.min(1, Math.max(0, target.x));
+  target.y = Math.min(1, Math.max(0, target.y));
+});
+
+/* ---------------- 校准 ---------------- */
+
+const CALIB_STEPS = [
+  { key: 'open', label: '张开手掌', hint: '五指自然张开、彼此分开一点，手掌对着摄像头' },
+  { key: 'pinch', label: '捏合', hint: '食指和拇指捏在一起，其余手指自然张开' },
+  { key: 'fist', label: '五指聚拢', hint: '五个指尖收拢到一处' },
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitHand(timeoutMs) {
+  const t0 = performance.now();
+  while (performance.now() - t0 < timeoutMs) {
+    if (tracker.visible) return true;
+    await sleep(100);
+  }
+  return false;
+}
+
+function countdown(ms, onProgress) {
+  return new Promise((resolve) => {
+    const t0 = performance.now();
+    const step = () => {
+      const p = Math.min(1, (performance.now() - t0) / ms);
+      onProgress(p);
+      if (p < 1) requestAnimationFrame(step);
+      else resolve();
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+function loadCalibration() {
+  try {
+    const raw = localStorage.getItem(CALIB_KEY);
+    if (!raw) return null;
+    const c = JSON.parse(raw);
+    if (!c?.centroids?.open || !c?.centroids?.pinch || !c?.centroids?.fist) return null;
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+async function runCalibration() {
+  if (calibrating) return false;
+  calibrating = true;
+  armed = false;
+  els.calib.hidden = false;
+
+  const samples = {};
+
+  for (let i = 0; i < CALIB_STEPS.length; i++) {
+    const s = CALIB_STEPS[i];
+    let done = false;
+
+    for (let attempt = 0; attempt < 2 && !done; attempt++) {
+      els.calibStep.textContent = `${i + 1} / ${CALIB_STEPS.length}`;
+      els.calibTitle.textContent = s.label;
+      els.calibHint.textContent = s.hint;
+      els.calibFill.style.width = '0%';
+      els.calibStatus.textContent = attempt > 0 ? '这次没收到，再来一次…' : '把手放进画面里…';
+
+      if (!(await waitHand(6000))) {
+        els.calibStatus.textContent = '一直没检测到手，检查光线和摄像头';
+        continue;
+      }
+
+      els.calibStatus.textContent = '保持住…';
+      tracker.beginCapture();
+      await countdown(1500, (p) => {
+        els.calibFill.style.width = `${(p * 100).toFixed(0)}%`;
+      });
+      const frames = tracker.endCapture();
+
+      if (frames.length < 10) {
+        els.calibStatus.textContent = `只收到 ${frames.length} 帧，手可能出画了`;
+        await sleep(700);
+        continue;
+      }
+      samples[s.key] = frames;
+      done = true;
+    }
+
+    if (!done) {
+      els.calib.hidden = true;
+      calibrating = false;
+      toast('校准没成功，先用鼠标吧', 3200);
+      setMode('mouse');
+      return false;
+    }
+    await sleep(350);
+  }
+
+  const calib = buildCalibration(samples);
+  if (!calib) {
+    els.calib.hidden = true;
+    calibrating = false;
+    toast('校准数据不足，再来一次', 3000);
+    return false;
+  }
+
+  try {
+    localStorage.setItem(CALIB_KEY, JSON.stringify(calib));
+  } catch {
+    /* 隐私模式下写不了，忽略 */
+  }
+
+  tracker.setCalibration(calib);
+  els.calib.hidden = true;
+  calibrating = false;
+  toast('校准完成，可以开始了', 2400);
+  return true;
+}
+
+els.calibSkip.addEventListener('click', () => {
+  els.calib.hidden = true;
+  calibrating = false;
+  setMode('mouse');
+});
+
+els.recalibBtn.addEventListener('click', () => runCalibration());
+
+/* ---------------- 开场 ---------------- */
+
+async function startHand() {
+  setMode('hand');
+  if (tracker.running) return true;
+  try {
+    await tracker.start();
+    els.camOff.hidden = true;
+    els.camTag.textContent = 'LIVE';
+    document.documentElement.dataset.cam = 'ready';
+
+    const saved = loadCalibration();
+    if (saved) {
+      tracker.setCalibration(saved);
+      toast('已载入上次的校准，想重来点「重新校准」', 2600);
+    } else {
+      await runCalibration();
+    }
+    return true;
+  } catch (err) {
+    console.error(err);
+    setMode('mouse');
+    toast(`摄像头启动失败：${err?.message || err}　先用鼠标试试`, 4200);
+    showError(`[camera] ${err?.message || err}`);
+    document.documentElement.dataset.cam = 'error';
+    return false;
+  }
+}
+
+els.startCam.addEventListener('click', async () => {
+  els.startCam.disabled = true;
+  els.startCam.textContent = '正在启动摄像头…';
+  els.intro.classList.add('gone');
+  const ok = await startHand();
+  if (!ok) {
+    els.startCam.disabled = false;
+    els.startCam.textContent = '开启摄像头并校准';
+  }
+});
+
+els.startMouse.addEventListener('click', () => {
+  els.intro.classList.add('gone');
+  setMode('mouse');
+  toast('鼠标：点选土星 → 再点放大 → 右键退回', 3000);
+});
+
+els.modeBtn.addEventListener('click', async () => {
+  if (mode === 'mouse') await startHand();
+  else setMode('mouse');
+});
+
+/* ---------------- 主循环 ---------------- */
+
+let lastFrame = performance.now();
+let fpsAcc = 0;
+let fpsFrames = 0;
+
+function tick(now) {
+  requestAnimationFrame(tick);
+
+  const dt = Math.min((now - lastFrame) / 1000, 0.05);
+  lastFrame = now;
+
+  const handAlive = mode === 'hand' && performance.now() - lastHandAt < 1200;
+  if (mode === 'hand' && !tracker.visible) armed = false;
+
+  const speed = handAlive ? 13 : 30;
+  const k = 1 - Math.exp(-dt * speed);
+  cur.x += (target.x - cur.x) * k;
+  cur.y += (target.y - cur.y) * k;
+
+  const px = cur.x * view.w;
+  const py = cur.y * view.h;
+
+  scene.hover = scene.settledLevel === 0 && overPlanet;
+  scene.update(dt);
+
+  const probe = scene.hitTest(px, py);
+  overPlanet = probe.hit && scene.settledLevel === 0;
+
+  const lv = scene.settledLevel;
+
+  // 准星
+  const reticleOn = mode !== 'none';
+  els.reticle.classList.toggle('off', !reticleOn);
+  els.reticle.classList.toggle('lost', mode === 'hand' && !handAlive);
+  els.reticle.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+  els.reticle.classList.toggle('hot', overPlanet);
+  els.reticle.classList.toggle('armed', armed && mode === 'hand');
+
+  // 握拳退回要按住，这里给进度反馈，避免"按了不知道有没有用"
+  const holdP =
+    mode === 'hand' && armed && tracker.candidate === 'fist' ? tracker.candidateProgress : 0;
+  els.reticle.classList.toggle('holding', holdP > 0.03);
+  els.retTag.textContent =
+    holdP > 0.03
+      ? `保持 ${Math.round(holdP * 100)}%`
+      : armed && mode === 'hand'
+        ? '已解锁'
+        : overPlanet
+          ? '捏合选中'
+          : '';
+
+  // 标题
+  const titles = [
+    ['太阳系', 'SOLAR SYSTEM'],
+    ['土星', 'SATURN'],
+    ['土星 · 近景', 'SURFACE APPROACH'],
+  ];
+  const t = titles[lv >= 0 ? lv : scene.p < 0.5 ? 0 : scene.p < 1.5 ? 1 : 2];
+  if (els.titleName.textContent !== t[0]) {
+    els.titleName.textContent = t[0];
+    els.titleEn.textContent = t[1];
+  }
+  els.titleName.classList.toggle('hot', lv >= 1);
+
+  // 提示
+  if (mode === 'hand') {
+    if (lv === 0) setHint(overPlanet ? '捏合 → 选中土星' : '移动手掌，把准星对准土星');
+    else if (lv === 1) setHint(armed ? '张开 = 放大　｜　握拳保持 = 退回' : '先捏合一下 → 解锁放大 / 退回');
+    else if (lv === 2) setHint(armed ? '握拳保持 = 退回' : '先捏合一下 → 解锁退回');
+    else setHint('　');
+  } else {
+    if (lv === 0) setHint(overPlanet ? '点击 → 选中土星' : '移动准星，对准土星');
+    else if (lv === 1) setHint('点击 = 放大　｜　右键 / Esc = 退回');
+    else if (lv === 2) setHint('右键 / Esc = 退回');
+    else setHint('　');
+  }
+  els.hintbar.classList.toggle('hot', overPlanet || armed);
+
+  // 面板
+  if (mode === 'hand') {
+    const label = tracker.poseLabel;
+    if (els.gPose.textContent !== label) els.gPose.textContent = label;
+
+    const m = tracker.match;
+    els.gMatch.textContent =
+      tracker.calib && tracker.visible && Number.isFinite(m.d1)
+        ? `${m.d1.toFixed(2)} / ${m.d2.toFixed(2)}`
+        : '—';
+  }
+
+  fpsAcc += dt;
+  fpsFrames++;
+  if (fpsAcc >= 0.5) {
+    els.fps.textContent = Math.round(fpsFrames / fpsAcc);
+    fpsAcc = 0;
+    fpsFrames = 0;
+  }
+
+  if (!firstFrameDone) {
+    firstFrameDone = true;
+    document.documentElement.dataset.ready = '1';
+  }
+}
+
+requestAnimationFrame(tick);
+
+/* ---------------- 调试参数 ----------------
+   ?auto=mouse   跳过开场，直接鼠标模式
+   ?auto=hand    跳过开场，直接连摄像头（没校准会走校准流程）
+   ?level=1|2    直接跳到第几级
+   ?nocalib=1    不弹校准
+------------------------------------------------ */
+{
+  const params = new URLSearchParams(location.search);
+  const auto = params.get('auto');
+  if (auto !== null && auto !== '0') {
+    els.intro.style.display = 'none';
+    if (auto === 'hand') startHand();
+    else setMode('mouse');
+  }
+
+  const lv = Number(params.get('level'));
+  if (lv >= 1 && lv <= 2) {
+    setTimeout(() => {
+      scene.goTo(lv);
+      scene.p = lv;
+      scene.targetP = lv;
+    }, 500);
+  }
+
+  if (params.get('nocalib') === '1') {
+    els.calib.hidden = true;
+    calibrating = true; // 阻止手势动作
+  }
+}

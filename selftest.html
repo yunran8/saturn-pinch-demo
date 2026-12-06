@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>hand.js selftest</title></head>
+<body>
+<pre id="out">running…</pre>
+<script>
+window.addEventListener('error', (e) => {
+  document.getElementById('out').textContent =
+    'PAGE ERROR: ' + (e.message || e.error) + '\n' + (e.error && e.error.stack ? e.error.stack : '');
+});
+</script>
+<script type="module">
+import { buildCalibration, classifyWithCalibration, featuresFrom, PoseDebouncer } from './js/hand.js';
+
+const results = [];
+const assert = (name, ok, detail = '') =>
+  results.push(`${name}: ${ok ? 'PASS' : 'FAIL  ' + detail}`);
+
+const rnd = (s) => {
+  let x = Math.sin(s) * 10000;
+  return x - Math.floor(x) - 0.5; // -0.5..0.5
+};
+
+/** 在中心点附近造 n 个带噪声的样本 */
+function cluster(center, n = 20, noise = 0.05, seed = 1) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    out.push(center.map((v, k) => v + rnd(seed + i * 7 + k * 13) * 2 * noise));
+  }
+  return out;
+}
+
+try {
+  // ---- 0. 特征提取 ----
+  const P = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
+  P[0] = { x: 0, y: 0, z: 0 };
+  P[9] = { x: 0, y: -0.09, z: 0 };              // 掌长 0.09 m
+  P[4] = { x: -0.045, y: -0.045, z: 0 };        // 拇指尖
+  P[8] = { x: 0.0, y: -0.135, z: 0 };           // 食指尖
+  P[12] = { x: 0.02, y: -0.16, z: 0 };
+  P[16] = { x: 0.04, y: -0.14, z: 0 };
+  P[20] = { x: 0.06, y: -0.11, z: 0 };
+
+  const f = featuresFrom(P);
+  const expectedD48 = Math.hypot(0.045, 0.09) / 0.09;
+  assert('0 特征向量长度=4', f.length === 4, `得到 ${f.length}`);
+  assert('0b 拇·食比值正确', Math.abs(f[0] - expectedD48) < 1e-6,
+    `得到 ${f[0].toFixed(3)}，应为 ${expectedD48.toFixed(3)}`);
+
+  // ---- 1. 建标定 + 分类 ----
+  const samples = {
+    open: cluster([1.20, 1.55, 1.80, 1.90], 20, 0.05, 11),
+    pinch: cluster([0.15, 1.20, 1.40, 1.50], 20, 0.05, 22),
+    fist: cluster([0.12, 0.25, 0.30, 0.35], 20, 0.05, 33),
+  };
+  const calib = buildCalibration(samples);
+  assert('1 标定建立成功', !!calib, 'buildCalibration 返回 null');
+
+  const cls = (v) => classifyWithCalibration(v, calib).pose;
+  assert('2 张开样本 → open', cls([1.20, 1.55, 1.80, 1.90]) === 'open', `得到 ${cls([1.20, 1.55, 1.80, 1.90])}`);
+  assert('3 捏合样本 → pinch', cls([0.15, 1.20, 1.40, 1.50]) === 'pinch', `得到 ${cls([0.15, 1.20, 1.40, 1.50])}`);
+  assert('4 聚拢样本 → fist', cls([0.12, 0.25, 0.30, 0.35]) === 'fist', `得到 ${cls([0.12, 0.25, 0.30, 0.35])}`);
+
+  // ---- 2. 拒绝：离所有中心都远 ----
+  const far = classifyWithCalibration([3.0, 3.0, 3.0, 3.0], calib);
+  assert('5 离三个中心都远 → none', far.pose === 'none', `得到 ${far.pose} (d1=${far.d1.toFixed(2)})`);
+
+  // ---- 3. 拒绝：两个手型之间摇摆 ----
+  const mid = classifyWithCalibration([0.70, 0.90, 1.05, 1.12], calib);
+  assert('6 夹在两个手型之间 → none', mid.pose === 'none',
+    `得到 ${mid.pose} (d1=${mid.d1.toFixed(2)} d2=${mid.d2.toFixed(2)})`);
+
+  // ---- 4. 采样不足时不建标定 ----
+  const few = buildCalibration({ open: cluster([1, 1, 1, 1], 5), pinch: samples.pinch, fist: samples.fist });
+  assert('7 样本不足 → 标定失败', few === null, '应该返回 null');
+
+  // ---- 5. 标定数据可序列化（要存 localStorage）----
+  const round = JSON.parse(JSON.stringify(calib));
+  const cls2 = (v) => classifyWithCalibration(v, round).pose;
+  assert('8 存盘再读出仍然可用', cls2([0.15, 1.20, 1.40, 1.50]) === 'pinch', `得到 ${cls2([0.15, 1.2, 1.4, 1.5])}`);
+
+  // ---- 6. 噪声容忍：中心附近 ±0.08 抖动仍应判对 ----
+  let okCount = 0;
+  for (let i = 0; i < 50; i++) {
+    const v = [1.20, 1.55, 1.80, 1.90].map((c, k) => c + rnd(900 + i * 3 + k) * 0.16);
+    if (cls(v) === 'open') okCount++;
+  }
+  assert('9 带抖动仍稳定 (>45/50)', okCount >= 45, `只有 ${okCount}/50`);
+
+  /* ---------------- 过渡态过滤（用户实际遇到的问题） ----------------
+     手掌从攥着到张开，中间必然经过"五指聚拢"。
+     如果退回的保持时间和张开一样短，张开之前就会被当成退回。 */
+
+  function runSeq(seq) {
+    const d = new PoseDebouncer();
+    const events = [];
+    let now = 0;
+    let prev = 'none';
+    for (const [pose, dur] of seq) {
+      const steps = Math.max(1, Math.round(dur / 30));
+      for (let i = 0; i < steps; i++) {
+        now += 30;
+        const c = d.push(pose, now);
+        if (c !== prev) {
+          events.push(c);
+          prev = c;
+        }
+      }
+    }
+    return events.join(',');
+  }
+
+  // 捏合解锁 → 短暂攥一下 (300ms) → 张开
+  assert('10 张开前的攥手不算退回',
+    runSeq([['pinch', 300], ['fist', 300], ['open', 400]]) === 'pinch,open',
+    `得到 [${runSeq([['pinch', 300], ['fist', 300], ['open', 400]])}]`);
+
+  // 有意握满 1.2 秒 → 应该退回
+  assert('11 长时间握拳会退回',
+    runSeq([['pinch', 300], ['fist', 1200]]) === 'pinch,fist',
+    `得到 [${runSeq([['pinch', 300], ['fist', 1200]])}]`);
+
+  // 张开只需要 0.3 秒
+  assert('12 张开响应快',
+    runSeq([['pinch', 300], ['open', 400]]) === 'pinch,open',
+    `得到 [${runSeq([['pinch', 300], ['open', 400]])}]`);
+
+  // 进度反馈：握拳 0.45 秒时进度约一半
+  {
+    const d = new PoseDebouncer();
+    let now = 0;
+    for (let i = 0; i < 15; i++) {
+      now += 30;
+      d.push('fist', now);
+    }
+    const p = d.progress(now);
+    assert('13 握拳进度可读', p > 0.35 && p < 0.75, `得到 ${p.toFixed(2)}`);
+  }
+
+  // ---- 7. 手型和校准时"略有差别"也要认得出 ----
+  // 录屏里的问题：同一只摊开的手，帧间归一化距离能到 2.1，被拒。
+  let okBig = 0;
+  for (let i = 0; i < 50; i++) {
+    const v = [1.20, 1.55, 1.80, 1.90].map((c, k) => c + rnd(4000 + i * 5 + k) * 0.6);
+    if (cls(v) === 'open') okBig++;
+  }
+  assert('14 手型略有差别仍能认 (>45/50)', okBig >= 45, `只有 ${okBig}/50`);
+} catch (e) {
+  results.push('EXCEPTION ' + (e && e.stack ? e.stack : e));
+}
+
+document.getElementById('out').textContent = results.join('\n') + '\nDONE';
+document.documentElement.dataset.done = '1';
+</script>
+</body>
+</html>

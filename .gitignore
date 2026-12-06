@@ -1,0 +1,9 @@
+# 依赖与模型（可下载，不入库）
+vendor/
+assets/*.task
+
+# 临时文件
+.tmp*
+.*.txt
+.*.html
+.check/
