@@ -90,7 +90,7 @@ const surface = new SurfaceScene(els.surfaceCanvas);
 const below = new BelowScene(surface.renderer, els.surfaceCanvas);
 const titan = new TitanScene(surface.renderer, els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
-window.__demo = { scene, surface, below, titan, tracker, runCalibration };
+window.__demo = { scene, surface, below, titan, tracker, runCalibration, gestureAction };
 
 /* ---------------- 状态 ---------------- */
 
@@ -322,12 +322,16 @@ function updateSkyMoons(px, py) {
   }
 }
 
-function moonAt(px, py) {
+function moonNear(px, py, radius = 46) {
   for (const m of cardPlanet?.moons ?? []) {
     const p = surface.project('moon:' + m.id);
-    if (p.visible && Math.hypot(p.x - px, p.y - py) < 46) return m;
+    if (p.visible && Math.hypot(p.x - px, p.y - py) < radius) return m;
   }
   return null;
+}
+
+function moonAt(px, py) {
+  return moonNear(px, py, 46);
 }
 
 function openMoon(m) {
@@ -421,6 +425,16 @@ function gestureAction(pose) {
   if (viewMode === 'titan') {
     if (pose === 'fist') switchView('top');
     return;
+  }
+
+  // 云顶：准星对准天上的卫星时，捏合 = 进入
+  if (viewMode === 'top' && pose === 'pinch') {
+    const m = moonNear(cur.x * view.w, cur.y * view.h, 60);
+    if (m) {
+      openMoon(m);
+      cmdLockUntil = performance.now() + 600;
+      return;
+    }
   }
 
   const now = performance.now();
@@ -788,7 +802,9 @@ function tick(now) {
   scene.update(dt);
 
   if (viewMode === 'top') {
-    if (hoverMoon) surface.holdLook();
+    // 准星靠近卫星时冻结环视，否则目标会从准星下滑走
+    const overMoon = moonNear(px, py, 60);
+    if (hoverMoon || overMoon) surface.holdLook();
     else surface.look(cur.x, cur.y);
     surface.update(dt);
     updateMarks(surface);
@@ -860,8 +876,8 @@ function tick(now) {
     else if (lv === 2)
       setHint(
         armed
-          ? '张开 = 下潜到云层之下　｜　五指聚拢 = 退回　｜　移动手掌 = 环视'
-          : '先捏合一下 → 解锁（张开下潜 / 聚拢退回）'
+          ? '张开 = 下潜　｜　聚拢 = 退回　｜　准星对准卫星捏合 = 进入'
+          : '捏合 = 解锁；准星对准卫星时直接进入'
       );
     else if (lv === 3)
       setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁退回（移动手掌可环视）');
@@ -869,7 +885,7 @@ function tick(now) {
   } else {
     if (lv === 0) setHint(overPlanet ? '点击 → 选中土星' : '移动准星，对准土星');
     else if (lv === 1) setHint('点击 = 放大　｜　右键 / Esc = 退回');
-    else if (lv === 2) setHint('点击 = 下潜到云层之下　｜　右键 / Esc = 退回');
+    else if (lv === 2) setHint('点击卫星 = 进入　｜　点空白 = 下潜　｜　右键 / Esc = 退回');
     else if (lv === 3) setHint('移动准星 = 环视　｜　右键 / Esc = 退回');
     else setHint('　');
   }
