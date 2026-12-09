@@ -41,6 +41,17 @@ html, body {
 body.surface #scene { opacity: 0; }
 body.surface #surface { opacity: 1; }
 
+/* 云顶 ⇄ 云层之下：闪一下，遮住两张场景之间的硬切 */
+#flash {
+  position: fixed; inset: 0;
+  z-index: 55;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(70% 70% at 50% 42%, rgba(255, 246, 228, 0.98), rgba(255, 200, 148, 0.92));
+  transition: opacity 0.28s ease;
+}
+#flash.on { opacity: 1; }
+
 /* 云顶里的知识标注：位置每帧由 3D 锚点投影过来 */
 .marks {
   position: fixed; inset: 0;

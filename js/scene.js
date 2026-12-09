@@ -418,9 +418,9 @@ export class SpaceScene {
 
   /* ---------- 两级推进 ---------- */
 
-  /** level: 0 太阳系 / 1 选中 / 2 打开 */
+  /** level: 0 太阳系 / 1 选中 / 2 云顶 / 3 云层之下 */
   goTo(level) {
-    const target = Math.max(0, Math.min(2, level));
+    const target = Math.max(0, Math.min(3, level));
     // 从太阳系往外走时，先把当前机位钉住，土星才有参照物飞过来
     if (target > 0 && this.p < 0.001) this._freezeCamera();
     this.targetP = target;

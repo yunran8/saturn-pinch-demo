@@ -175,6 +175,16 @@ try {
     marks.every((m) => m.anchor && m.label && m.value),
     '有字段是空的'
   );
+
+  /* ---------------- 云层之下的知识标注 ---------------- */
+
+  const belowMarks = saturn?.below?.marks ?? [];
+  assert('21 云下标注是 3–5 条', belowMarks.length >= 3 && belowMarks.length <= 5, `得到 ${belowMarks.length} 条`);
+  assert(
+    '22 云下每条标注字段齐全',
+    belowMarks.every((m) => m.anchor && m.label && m.value),
+    '有字段是空的'
+  );
 } catch (e) {
   results.push('EXCEPTION ' + (e && e.stack ? e.stack : e));
 }

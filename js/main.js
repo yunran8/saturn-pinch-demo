@@ -1,5 +1,6 @@
 import { SpaceScene } from './scene.js';
 import { SurfaceScene } from './surface.js';
+import { BelowScene } from './below.js';
 import { HandTracker, buildCalibration } from './hand.js';
 import { getPlanet } from './planets.js';
 
@@ -59,6 +60,7 @@ const els = {
   cardDate: $('cardDate'),
   surfaceCanvas: $('surface'),
   marks: $('marks'),
+  flash: $('flash'),
 };
 
 /* ---------------- 全局错误可见化 ---------------- */
@@ -75,8 +77,10 @@ window.addEventListener('unhandledrejection', (e) => showError(`[reject] ${e.rea
 
 const scene = new SpaceScene(els.canvas);
 const surface = new SurfaceScene(els.surfaceCanvas);
+// 云层之下与云顶共用同一个 renderer / canvas，各有一套场景
+const below = new BelowScene(surface.renderer, els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
-window.__demo = { scene, surface, tracker, runCalibration };
+window.__demo = { scene, surface, below, tracker, runCalibration };
 
 /* ---------------- 状态 ---------------- */
 
@@ -189,10 +193,10 @@ if (cardPlanet) buildCard(cardPlanet);
 
 /* ---------------- 云顶场景 + 知识标注 ---------------- */
 
-function buildMarks(planet) {
-  if (!planet?.surface?.marks) return;
+function buildMarks(marks) {
+  if (!marks) return;
   els.marks.replaceChildren(
-    ...planet.surface.marks.map((m) => {
+    ...marks.map((m) => {
       const el = document.createElement('div');
       el.className = 'mark hide';
       el.dataset.anchor = m.anchor;
@@ -219,24 +223,52 @@ function buildMarks(planet) {
   );
 }
 
-/* 第 2 级不再把相机怼到土星表面：淡出太空，切到云顶场景 */
-let surfaceOn = false;
+/* 视图管理：space（太空）→ top（云顶）→ below（云层之下）
+   space 和 top 之间用 canvas 淡入淡出；top 和 below 共用一张画布，
+   中间用一次闪白遮住硬切（也正好是"穿过云层"的感觉）。 */
+let viewMode = 'space';
+let viewSwitching = false;
 
-function syncSurface(on) {
-  if (surfaceOn === on) return;
-  surfaceOn = on;
-  document.body.classList.toggle('surface', on);
-  scene.skipRender = on;
-  if (on) {
+function applyView(next) {
+  viewMode = next;
+  document.body.classList.toggle('surface', next !== 'space');
+  document.body.classList.toggle('below', next === 'below');
+  scene.skipRender = next !== 'space';
+
+  if (next === 'top') {
     surface.resize();
     surface.activate();
+    buildMarks(cardPlanet.surface.marks);
+  } else if (next === 'below') {
+    below.resize();
+    below.activate();
+    buildMarks(cardPlanet.below.marks);
   }
 }
 
+function switchView(next) {
+  if (next === viewMode || viewSwitching) return;
+
+  // 进出太空：让 canvas 的 opacity 过渡去做，不需要闪白
+  if (viewMode === 'space' || next === 'space') {
+    applyView(next);
+    return;
+  }
+
+  // 云顶 ⇄ 云下：闪一下再换
+  viewSwitching = true;
+  els.flash.classList.add('on');
+  setTimeout(() => applyView(next), 300);
+  setTimeout(() => {
+    els.flash.classList.remove('on');
+    viewSwitching = false;
+  }, 760);
+}
+
 /* 知识标注跟着 3D 锚点走，环视时会一起移动 */
-function updateMarks() {
+function updateMarks(sceneRef) {
   for (const el of els.marks.children) {
-    const p = surface.project(el.dataset.anchor);
+    const p = sceneRef.project(el.dataset.anchor);
     if (!p.visible) {
       el.classList.add('hide');
       continue;
@@ -246,8 +278,6 @@ function updateMarks() {
     el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0)`;
   }
 }
-
-if (cardPlanet) buildMarks(cardPlanet);
 
 /* ---------------- 三个动作 ---------------- */
 
@@ -262,8 +292,10 @@ function doSelect(source) {
 }
 
 function doOpen() {
-  if (scene.settledLevel !== 1) return false;
-  scene.goTo(2);
+  const lv = scene.settledLevel;
+  // 第 1 级（选中）→ 云顶；第 2 级（云顶）→ 云层之下
+  if (lv !== 1 && lv !== 2) return false;
+  scene.goTo(lv + 1);
   return true;
 }
 
@@ -294,7 +326,7 @@ function gestureAction(pose) {
       armed = true;
       armedAt = now;
       cmdLockUntil = now + 400;
-      toast(lv === 1 ? '已解锁：张开 = 放大，聚拢 = 退回' : '已解锁：聚拢 = 退回', 2000);
+      toast(lv === 2 ? '已解锁：张开 = 下潜到云层之下，聚拢 = 退回' : lv === 1 ? '已解锁：张开 = 放大，聚拢 = 退回' : '已解锁：聚拢 = 退回', 2000);
     }
     return;
   }
@@ -302,7 +334,7 @@ function gestureAction(pose) {
   if (!armed) return;
 
   let done = false;
-  if (pose === 'open' && lv === 1) done = doOpen();
+  if (pose === 'open' && (lv === 1 || lv === 2)) done = doOpen();
   else if (pose === 'fist' && lv >= 1) done = doBack();
   if (!done) return;
 
@@ -343,7 +375,7 @@ window.addEventListener('pointerdown', (e) => {
   else if (e.button === 0) {
     const lv = scene.settledLevel;
     if (lv === 0) done = doSelect('mouse');
-    else if (lv === 1) done = doOpen();
+    else if (lv === 1 || lv === 2) done = doOpen();
     else done = doBack();
   }
   if (done) cmdLockUntil = now + 500;
@@ -361,7 +393,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     const lv = scene.settledLevel;
     if (lv === 0) doSelect('mouse');
-    else if (lv === 1) doOpen();
+    else if (lv === 1 || lv === 2) doOpen();
   } else if (e.key === 'Escape' || e.key === 'Backspace') {
     e.preventDefault();
     doBack();
@@ -599,13 +631,19 @@ function tick(now) {
 
   scene.hover = scene.settledLevel === 0 && overPlanet;
   // 等推近动画走到后半段再切云顶，避免看到一张冻在半路的画面
-  syncSurface(scene.targetP >= 2 && scene.p > 1.7);
+  const wantView =
+    scene.targetP >= 3 ? 'below' : scene.targetP >= 2 && scene.p > 1.7 ? 'top' : 'space';
+  switchView(wantView);
   scene.update(dt);
 
-  if (surfaceOn) {
+  if (viewMode === 'top') {
     surface.look(cur.x, cur.y);
     surface.update(dt);
-    updateMarks();
+    updateMarks(surface);
+  } else if (viewMode === 'below') {
+    below.look(cur.x, cur.y);
+    below.update(dt);
+    updateMarks(below);
   }
 
   const probe = scene.hitTest(px, py);
@@ -640,8 +678,9 @@ function tick(now) {
     ['太阳系', 'SOLAR SYSTEM'],
     ['土星', 'SATURN'],
     ['土星 · 云顶', 'CLOUD TOPS'],
+    ['土星 · 云下', 'UNDER THE CLOUDS'],
   ];
-  const t = titles[lv >= 0 ? lv : scene.p < 0.5 ? 0 : scene.p < 1.5 ? 1 : 2];
+  const t = titles[lv >= 0 ? lv : scene.p < 0.5 ? 0 : scene.p < 1.5 ? 1 : scene.p < 2.5 ? 2 : 3];
   if (els.titleName.textContent !== t[0]) {
     els.titleName.textContent = t[0];
     els.titleEn.textContent = t[1];
@@ -653,12 +692,19 @@ function tick(now) {
     if (lv === 0) setHint(overPlanet ? '捏合 → 选中土星' : '移动手掌，把准星对准土星');
     else if (lv === 1) setHint(armed ? '张开 = 放大　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁放大 / 退回');
     else if (lv === 2)
+      setHint(
+        armed
+          ? '张开 = 下潜到云层之下　｜　五指聚拢 = 退回　｜　移动手掌 = 环视'
+          : '先捏合一下 → 解锁（张开下潜 / 聚拢退回）'
+      );
+    else if (lv === 3)
       setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁退回（移动手掌可环视）');
     else setHint('　');
   } else {
     if (lv === 0) setHint(overPlanet ? '点击 → 选中土星' : '移动准星，对准土星');
     else if (lv === 1) setHint('点击 = 放大　｜　右键 / Esc = 退回');
-    else if (lv === 2) setHint('移动准星 = 环视　｜　右键 / Esc = 退回');
+    else if (lv === 2) setHint('点击 = 下潜到云层之下　｜　右键 / Esc = 退回');
+    else if (lv === 3) setHint('移动准星 = 环视　｜　右键 / Esc = 退回');
     else setHint('　');
   }
   els.hintbar.classList.toggle('hot', overPlanet || armed);
@@ -715,7 +761,7 @@ requestAnimationFrame(tick);
   }
 
   const lv = Number(params.get('level'));
-  if (lv >= 1 && lv <= 2) {
+  if (lv >= 1 && lv <= 3) {
     setTimeout(() => {
       scene.goTo(lv);
       scene.p = lv;

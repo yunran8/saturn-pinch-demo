@@ -66,6 +66,19 @@ export const PLANETS = {
         { anchor: 'air', label: '大气', value: '96.3% 氢 · 3.25% 氦' },
       ],
     },
+
+    /* 云层之下（第 3 级）。云层分界来自热化学模型，温度来自 NASA NSSDCA 事实表。 */
+    below: {
+      title: '云层之下',
+      en: 'UNDER THE CLOUDS',
+      marks: [
+        { anchor: 'layers', label: '云层结构', value: '氨冰 1–1.5 巴 · 硫化氢铵 3–4 巴' },
+        { anchor: 'deck', label: '平台气压', value: '约 2 巴 · 温度随深度上升' },
+        { anchor: 'wind', label: '高速风', value: '云顶可达 400 m/s' },
+        { anchor: 'flash', label: '闪电', value: '卡西尼记录到静电放电（SED）' },
+        { anchor: 'nope', label: '没有地面', value: '再往下是氢流体，直至金属氢' },
+      ],
+    },
   },
 };
 
