@@ -2,7 +2,8 @@ import * as THREE from 'three';
 
 /* ============================================================
    土星 · 手势演示 —— 3D 场景
-   只包含：星空、太阳、示意轨道、土星（含光环）
+   星空、太阳、示意轨道、八大行星（示意大小/颜色）
+   只有土星可操作；其余行星仅展示。
    ============================================================ */
 
 export const CONFIG = {
@@ -12,6 +13,21 @@ export const CONFIG = {
   closeDistance: 3.0,   // 打开后相机推进到离土星多近
   duration: 0.9,        // 走完一级用的秒数
 };
+
+/* 太阳系布局：半径、大小、颜色都是示意值，不是真实比例。
+   土星放在第 6 条轨道（9.0），和 homePos 里的 9.0 对应。 */
+const ORBIT_RADII = [2.2, 3.1, 4.1, 5.2, 6.5, 9.0, 10.8, 12.6];
+const SATURN_ORBIT_INDEX = 5;
+
+const PLANETS = [
+  { key: 'mercury', r: 2.2, size: 0.12, color: '#8f877d', kind: 'rock', angle: 0.5, spin: 0.05 },
+  { key: 'venus', r: 3.1, size: 0.16, color: '#d7b98a', kind: 'venus', angle: 2.1, spin: 0.02 },
+  { key: 'earth', r: 4.1, size: 0.20, color: '#1e4f8f', kind: 'earth', angle: 3.6, spin: 0.12 },
+  { key: 'mars', r: 5.2, size: 0.15, color: '#a9502f', kind: 'mars', angle: 5.1, spin: 0.11 },
+  { key: 'jupiter', r: 6.5, size: 0.50, color: '#c9a06a', kind: 'bands', angle: 1.0, spin: 0.10 },
+  { key: 'uranus', r: 10.8, size: 0.30, color: '#9fd6d6', kind: 'ice', angle: 4.2, spin: 0.06 },
+  { key: 'neptune', r: 12.6, size: 0.29, color: '#3f63c4', kind: 'ice', angle: 0.9, spin: 0.06 },
+];
 
 const DEG = Math.PI / 180;
 
@@ -194,6 +210,92 @@ function makeGlowTexture() {
   return tex;
 }
 
+// 各行星的程序化贴图（小尺寸够用：它们在屏幕上只有几十像素）
+function makePlanetTexture(kind, hex) {
+  const W = 256;
+  const H = 128;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext('2d');
+  const rnd = mulberry32(hex.length * 977 + kind.length * 131);
+
+  ctx.fillStyle = hex;
+  ctx.fillRect(0, 0, W, H);
+
+  if (kind === 'bands') {
+    // 气态巨行星：横向条带 + 一个大红斑
+    for (let y = 0; y < H; y++) {
+      const t = y / H;
+      const s = 0.5 + 0.5 * Math.sin(t * Math.PI * 18 + 1.3) * Math.sin(t * Math.PI * 5.1);
+      ctx.fillStyle = s > 0.5 ? `rgba(255,244,224,${(s - 0.5) * 0.22})` : `rgba(90,60,30,${(0.5 - s) * 0.28})`;
+      ctx.fillRect(0, y, W, 1);
+    }
+    ctx.fillStyle = 'rgba(190,90,60,0.75)';
+    ctx.beginPath();
+    ctx.ellipse(W * 0.62, H * 0.62, 14, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'earth') {
+    // 蓝色海洋 + 绿色大陆 + 极冠
+    for (let i = 0; i < 16; i++) {
+      const x = rnd() * W;
+      const y = H * 0.2 + rnd() * H * 0.6;
+      const rx = 10 + rnd() * 26;
+      const ry = 6 + rnd() * 16;
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(74,128,74,0.9)' : 'rgba(120,120,70,0.85)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillRect(0, 0, W, 6);
+    ctx.fillRect(0, H - 6, W, 6);
+    for (let i = 0; i < 10; i++) {
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.beginPath();
+      ctx.ellipse(rnd() * W, rnd() * H, 18 + rnd() * 20, 3 + rnd() * 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'mars') {
+    for (let i = 0; i < 60; i++) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(80,30,15,0.35)' : 'rgba(220,140,90,0.25)';
+      ctx.beginPath();
+      ctx.arc(rnd() * W, rnd() * H, 2 + rnd() * 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.fillRect(0, 0, W, 5);
+  } else if (kind === 'ice') {
+    // 冰巨星：很淡的条带
+    for (let y = 0; y < H; y++) {
+      const s = 0.5 + 0.5 * Math.sin((y / H) * Math.PI * 7 + 0.6);
+      ctx.fillStyle = `rgba(255,255,255,${s * 0.07})`;
+      ctx.fillRect(0, y, W, 1);
+    }
+  } else if (kind === 'venus') {
+    // 浓云：柔和的横向漩涡
+    for (let i = 0; i < 26; i++) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,235,190,0.16)' : 'rgba(140,100,60,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(rnd() * W, rnd() * H, 20 + rnd() * 50, 2 + rnd() * 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // 岩石：细碎斑点
+    for (let i = 0; i < 500; i++) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.12)';
+      ctx.beginPath();
+      ctx.arc(rnd() * W, rnd() * H, 0.8 + rnd() * 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  return tex;
+}
+
 /* ---------------- 场景 ---------------- */
 
 export class SpaceScene {
@@ -216,12 +318,12 @@ export class SpaceScene {
 
     // 绕日相机
     this.orbitAngle = 0;
-    this.orbitRadius = 15.0;
-    this.orbitHeight = 5.6;
+    this.orbitRadius = 19.0;
+    this.orbitHeight = 8.2;
     // 镜头保持不动：自动公转会让土星在屏幕上漂移、时而贴近镜头变成一堵墙，
     // 用手去瞄一个会跑的目标基本不可能
     this.orbitSpeed = 0;
-    this.lookAtPoint = new THREE.Vector3(2.2, 0, -0.6);
+    this.lookAtPoint = new THREE.Vector3(1.0, 0, -2.2);
 
     // 土星起始位置（正好落在示意轨道上）；这个角度会随时间慢慢增大，让行星真的绕起来
     this.planetTheta = 2.2;
@@ -255,6 +357,7 @@ export class SpaceScene {
     this._buildSun();
     this._buildOrbits();
     this._buildSaturn();
+    this._buildPlanets();
 
     this._applyOrbitCamera();
     this.resize();
@@ -339,13 +442,12 @@ export class SpaceScene {
   _buildOrbits() {
     this.ringMats = [];
     this.ringGroup = new THREE.Group();
-    const radii = [2.8, 4.2, 5.6, 7.2, 9.0];
-    radii.forEach((r, i) => {
-      const isSaturn = i === radii.length - 1;
+    ORBIT_RADII.forEach((r, i) => {
+      const isSaturn = i === SATURN_ORBIT_INDEX;
       const mat = new THREE.LineBasicMaterial({
         color: isSaturn ? 0x86aada : 0x36507a,
         transparent: true,
-        opacity: isSaturn ? 0.55 : 0.28,
+        opacity: isSaturn ? 0.55 : 0.22,
         depthWrite: false,
       });
       this.ringMats.push({ mat, base: mat.opacity });
@@ -402,6 +504,39 @@ export class SpaceScene {
 
     this.saturnGroup.add(this.planet, this.rings, this.halo);
     this.scene.add(this.saturnGroup);
+  }
+
+  /* 其余七颗行星：只做展示，不参与命中判定，也打不开 */
+  _buildPlanets() {
+    this.planetsGroup = new THREE.Group();
+    this.planets = [];
+    this.planetMats = [];
+
+    for (const def of PLANETS) {
+      const mat = new THREE.MeshStandardMaterial({
+        map: makePlanetTexture(def.kind, def.color),
+        roughness: 0.95,
+        metalness: 0,
+        transparent: true,
+        opacity: 1,
+      });
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(def.size, 48, 32), mat);
+      mesh.position.set(Math.sin(def.angle) * def.r, 0.35, Math.cos(def.angle) * def.r);
+      this.planetsGroup.add(mesh);
+      this.planetMats.push(mat);
+
+      this.planets.push({
+        mesh,
+        mat,
+        r: def.r,
+        angle: def.angle,
+        // 内圈快、外圈慢（开普勒的近似），整体放慢
+        speed: 0.006 * Math.pow(9.0 / def.r, 1.5),
+        spin: def.spin,
+      });
+    }
+
+    this.scene.add(this.planetsGroup);
   }
 
   /* ---------- 相机 ---------- */
@@ -466,6 +601,12 @@ export class SpaceScene {
       );
       this._applyOrbitCamera();
       this.saturnGroup.position.copy(this.homePos);
+
+      for (const pl of this.planets) {
+        pl.angle += pl.speed * dt;
+        pl.mesh.position.set(Math.sin(pl.angle) * pl.r, 0.35, Math.cos(pl.angle) * pl.r);
+        pl.mesh.rotation.y += dt * pl.spin;
+      }
     } else {
       // 机位冻结在进入那一刻；p > 1 时相机沿视线继续推向土星
       const push = Math.max(0, this.p - 1) * (CONFIG.focusDistance - CONFIG.closeDistance);
@@ -497,6 +638,11 @@ export class SpaceScene {
     for (const o of this.ringMats) {
       o.mat.opacity = o.base * (1 - dim * 0.88);
     }
+
+    // 选中之后，其他行星淡出，别和土星抢画面
+    const planetFade = Math.max(0, 1 - dim * 2.4);
+    this.planetsGroup.visible = planetFade > 0.01;
+    for (const m of this.planetMats) m.opacity = planetFade;
     // 太阳在示意尺度下离土星太近，凑近看会变成一堵墙，所以整段淡出
     const sunFade = Math.max(0, 1 - dim * 1.15);
     this.sun.material.opacity = sunFade;
