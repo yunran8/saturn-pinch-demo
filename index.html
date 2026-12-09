@@ -21,6 +21,22 @@
 <!-- 云顶里的知识标注（位置每帧由 3D 锚点投影） -->
 <div id="marks" class="marks" aria-hidden="true"></div>
 
+<!-- 云顶里的卫星入口：土星有 274 颗卫星，只列有代表性的几颗 -->
+<div id="moons" class="moons" aria-hidden="true"></div>
+
+<!-- 卫星资料卡（没有地表场景的卫星点这里） -->
+<section id="dossier" class="dossier" hidden>
+  <button id="dossierClose" class="dossier-close" aria-label="关闭">×</button>
+  <div class="d-eyebrow" id="dossierEn">TITAN</div>
+  <h2 class="d-name" id="dossierName">土卫六</h2>
+  <p class="d-one" id="dossierOne"></p>
+  <dl class="d-facts" id="dossierFacts"></dl>
+  <p class="d-src">数据：NASA NSSDCA 卫星事实表 / Cassini-Huygens</p>
+</section>
+
+<!-- 土卫六地表：返回云顶 -->
+<button id="backBtn" class="back-btn" hidden>← 返回云顶</button>
+
 <!-- 准星：手掌在画面里的位置 -->
 <div id="reticle" class="reticle off">
   <div class="r-ring"></div>

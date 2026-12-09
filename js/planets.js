@@ -79,6 +79,82 @@ export const PLANETS = {
         { anchor: 'nope', label: '没有地面', value: '再往下是氢流体，直至金属氢' },
       ],
     },
+
+    /* 卫星：土星确认的卫星有 274 颗，这里只放有代表性的几颗。
+       半径与轨道周期来自 NASA NSSDCA 土星卫星事实表；
+       土卫六的地表数据来自 Cassini-Huygens。 */
+    moons: [
+      {
+        id: 'titan',
+        name: '土卫六',
+        en: 'TITAN',
+        radius: '2,575 km',
+        period: '15.9 天',
+        one: '太阳系唯一有厚大气的卫星：橙色氮大气、有机沙丘、甲烷湖',
+        hasSurface: true,
+        facts: [
+          ['半径', '2,575 km'],
+          ['轨道周期', '15.9 天'],
+          ['地表温度', '−179 °C'],
+          ['地表气压', '约 1.47 巴'],
+          ['大气', '95% 氮 · 5% 甲烷'],
+          ['地表', '水冰基岩 + 有机沙丘'],
+        ],
+        surfaceMarks: [
+          { anchor: 'haze', label: '大气', value: '95% 氮 · 5% 甲烷' },
+          { anchor: 'dune', label: '有机沙丘', value: '托林颗粒 · 不是硅酸盐' },
+          { anchor: 'lake', label: '甲烷湖', value: '液态甲烷 / 乙烷' },
+          { anchor: 'temp', label: '地表温度', value: '−179 °C' },
+          { anchor: 'ground', label: '水冰地表', value: '脚下是冰，不是岩石' },
+        ],
+      },
+      {
+        id: 'enceladus',
+        name: '土卫二',
+        en: 'ENCELADUS',
+        radius: '252 km',
+        period: '1.37 天',
+        one: '南极裂缝喷出水汽与冰粒，喂出了土星的 E 环',
+        hasSurface: false,
+        facts: [
+          ['半径', '252 km'],
+          ['轨道周期', '1.37 天'],
+          ['反照率', '接近 1（太阳系最亮）'],
+          ['表面', '纯水冰'],
+          ['已知', '南极冰喷泉'],
+        ],
+      },
+      {
+        id: 'mimas',
+        name: '土卫一',
+        en: 'MIMAS',
+        radius: '198 km',
+        period: '0.94 天',
+        one: '赫歇尔陨石坑占了它直径的三分之一，看上去像"死星"',
+        hasSurface: false,
+        facts: [
+          ['半径', '约 198 km'],
+          ['轨道周期', '0.94 天'],
+          ['标志', '赫歇尔坑（约 130 km）'],
+          ['表面', '水冰，布满撞击坑'],
+        ],
+      },
+      {
+        id: 'iapetus',
+        name: '土卫八',
+        en: 'IAPETUS',
+        radius: '735 km',
+        period: '79.3 天',
+        one: '两个半球一黑一白，赤道上还有一道 13 km 高的山脊',
+        hasSurface: false,
+        facts: [
+          ['半径', '约 735 km'],
+          ['轨道周期', '79.3 天'],
+          ['反照率', '0.05 / 0.5（两半球差 10 倍）'],
+          ['标志', '赤道山脊'],
+        ],
+      },
+    ],
   },
 };
 

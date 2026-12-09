@@ -1,6 +1,7 @@
 import { SpaceScene } from './scene.js';
 import { SurfaceScene } from './surface.js';
 import { BelowScene } from './below.js';
+import { TitanScene } from './titan.js';
 import { HandTracker, buildCalibration } from './hand.js';
 import { getPlanet } from './planets.js';
 
@@ -61,6 +62,14 @@ const els = {
   surfaceCanvas: $('surface'),
   marks: $('marks'),
   flash: $('flash'),
+  moons: $('moons'),
+  dossier: $('dossier'),
+  dossierEn: $('dossierEn'),
+  dossierName: $('dossierName'),
+  dossierOne: $('dossierOne'),
+  dossierFacts: $('dossierFacts'),
+  dossierClose: $('dossierClose'),
+  backBtn: $('backBtn'),
 };
 
 /* ---------------- 全局错误可见化 ---------------- */
@@ -79,8 +88,9 @@ const scene = new SpaceScene(els.canvas);
 const surface = new SurfaceScene(els.surfaceCanvas);
 // 云层之下与云顶共用同一个 renderer / canvas，各有一套场景
 const below = new BelowScene(surface.renderer, els.surfaceCanvas);
+const titan = new TitanScene(surface.renderer, els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
-window.__demo = { scene, surface, below, tracker, runCalibration };
+window.__demo = { scene, surface, below, titan, tracker, runCalibration };
 
 /* ---------------- 状态 ---------------- */
 
@@ -190,6 +200,7 @@ function syncCard(level) {
 
 const cardPlanet = getPlanet(CARD_PLANET);
 if (cardPlanet) buildCard(cardPlanet);
+if (cardPlanet) buildMoons(cardPlanet);
 
 /* ---------------- 云顶场景 + 知识标注 ---------------- */
 
@@ -223,17 +234,25 @@ function buildMarks(marks) {
   );
 }
 
-/* 视图管理：space（太空）→ top（云顶）→ below（云层之下）
-   space 和 top 之间用 canvas 淡入淡出；top 和 below 共用一张画布，
-   中间用一次闪白遮住硬切（也正好是"穿过云层"的感觉）。 */
+/* 视图管理：space（太空）→ top（云顶）→ below（云层之下）/ titan（土卫六地表）
+   space 和 top 之间用 canvas 淡入淡出；其余共用一张画布，
+   中间用一次闪白遮住硬切。 */
 let viewMode = 'space';
 let viewSwitching = false;
+
+const titanMoon = cardPlanet?.moons?.find((m) => m.hasSurface) ?? null;
 
 function applyView(next) {
   viewMode = next;
   document.body.classList.toggle('surface', next !== 'space');
+  document.body.classList.toggle('top', next === 'top');
   document.body.classList.toggle('below', next === 'below');
+  document.body.classList.toggle('titan', next === 'titan');
   scene.skipRender = next !== 'space';
+  els.backBtn.hidden = next !== 'titan';
+
+  // 卫星资料卡只在云顶有效
+  if (next !== 'top') closeDossier();
 
   if (next === 'top') {
     surface.resize();
@@ -243,7 +262,67 @@ function applyView(next) {
     below.resize();
     below.activate();
     buildMarks(cardPlanet.below.marks);
+  } else if (next === 'titan' && titanMoon) {
+    titan.resize();
+    titan.activate();
+    buildMarks(titanMoon.surfaceMarks);
   }
+}
+
+/* ---------------- 卫星入口 + 资料卡 ---------------- */
+
+function buildMoons(planet) {
+  if (!planet?.moons) return;
+  els.moons.replaceChildren(
+    ...planet.moons.map((m) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'moon' + (m.hasSurface ? ' titan' : '');
+      btn.dataset.id = m.id;
+
+      const icon = document.createElement('span');
+      icon.className = 'm-icon';
+      const name = document.createElement('span');
+      name.textContent = m.name;
+      btn.append(icon, name);
+
+      if (m.hasSurface) {
+        const tag = document.createElement('span');
+        tag.className = 'm-tag';
+        tag.textContent = '地表';
+        btn.append(tag);
+      }
+
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (m.hasSurface) switchView('titan');
+        else openDossier(m);
+      });
+      return btn;
+    })
+  );
+}
+
+function openDossier(m) {
+  els.dossierEn.textContent = m.en;
+  els.dossierName.textContent = m.name;
+  els.dossierOne.textContent = m.one;
+  els.dossierFacts.replaceChildren(
+    ...m.facts.map(([k, v]) => {
+      const row = document.createElement('div');
+      const dt = document.createElement('dt');
+      dt.textContent = k;
+      const dd = document.createElement('dd');
+      dd.textContent = v;
+      row.append(dt, dd);
+      return row;
+    })
+  );
+  els.dossier.hidden = false;
+}
+
+function closeDossier() {
+  if (els.dossier) els.dossier.hidden = true;
 }
 
 function switchView(next) {
@@ -255,7 +334,7 @@ function switchView(next) {
     return;
   }
 
-  // 云顶 ⇄ 云下：闪一下再换
+  // 共用画布的场景之间：闪一下再换
   viewSwitching = true;
   els.flash.classList.add('on');
   setTimeout(() => applyView(next), 300);
@@ -266,8 +345,7 @@ function switchView(next) {
 }
 
 /* 知识标注跟着 3D 锚点走，环视时会一起移动 */
-function updateMarks(sceneRef) {
-  for (const el of els.marks.children) {
+function updateMarks(sceneRef) {  for (const el of els.marks.children) {
     const p = sceneRef.project(el.dataset.anchor);
     if (!p.visible) {
       el.classList.add('hide');
@@ -307,6 +385,12 @@ function doBack() {
 }
 
 function gestureAction(pose) {
+  // 土卫六地表：五指聚拢 = 返回云顶
+  if (viewMode === 'titan') {
+    if (pose === 'fist') switchView('top');
+    return;
+  }
+
   const now = performance.now();
   if (calibrating || !tracker.calib) return;
   if (now < cmdLockUntil) return;
@@ -366,6 +450,14 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('pointerdown', (e) => {
   if (mode === 'hand') return;
   if (e.target.closest('button')) return;
+  // 资料卡上的点击不触发层级跳转
+  if (e.target.closest('#dossier')) return;
+
+  // 土卫六地表：任意点击 = 返回云顶
+  if (viewMode === 'titan') {
+    switchView('top');
+    return;
+  }
 
   const now = performance.now();
   if (now < cmdLockUntil) return;
@@ -396,7 +488,9 @@ window.addEventListener('keydown', (e) => {
     else if (lv === 1 || lv === 2) doOpen();
   } else if (e.key === 'Escape' || e.key === 'Backspace') {
     e.preventDefault();
-    doBack();
+    if (viewMode === 'titan') switchView('top');
+    else if (!els.dossier.hidden) closeDossier();
+    else doBack();
   } else return;
   target.x = Math.min(1, Math.max(0, target.x));
   target.y = Math.min(1, Math.max(0, target.y));
@@ -606,6 +700,16 @@ els.modeBtn.addEventListener('click', async () => {
   else setMode('mouse');
 });
 
+els.dossierClose.addEventListener('click', (e) => {
+  e.stopPropagation();
+  closeDossier();
+});
+
+els.backBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  switchView('top');
+});
+
 /* ---------------- 主循环 ---------------- */
 
 let lastFrame = performance.now();
@@ -633,7 +737,12 @@ function tick(now) {
   // 等推近动画走到后半段再切云顶，避免看到一张冻在半路的画面
   const wantView =
     scene.targetP >= 3 ? 'below' : scene.targetP >= 2 && scene.p > 1.7 ? 'top' : 'space';
-  switchView(wantView);
+  // 土卫六是手动进入的支线：不要被自动视图选择顶回来
+  if (viewMode === 'titan') {
+    if (scene.targetP < 2) switchView('top');
+  } else {
+    switchView(wantView);
+  }
   scene.update(dt);
 
   if (viewMode === 'top') {
@@ -644,6 +753,10 @@ function tick(now) {
     below.look(cur.x, cur.y);
     below.update(dt);
     updateMarks(below);
+  } else if (viewMode === 'titan') {
+    titan.look(cur.x, cur.y);
+    titan.update(dt);
+    updateMarks(titan);
   }
 
   const probe = scene.hitTest(px, py);
@@ -680,7 +793,10 @@ function tick(now) {
     ['土星 · 云顶', 'CLOUD TOPS'],
     ['土星 · 云下', 'UNDER THE CLOUDS'],
   ];
-  const t = titles[lv >= 0 ? lv : scene.p < 0.5 ? 0 : scene.p < 1.5 ? 1 : scene.p < 2.5 ? 2 : 3];
+  const t =
+    viewMode === 'titan'
+      ? ['土卫六 · 地表', 'TITAN SURFACE']
+      : titles[lv >= 0 ? lv : scene.p < 0.5 ? 0 : scene.p < 1.5 ? 1 : scene.p < 2.5 ? 2 : 3];
   if (els.titleName.textContent !== t[0]) {
     els.titleName.textContent = t[0];
     els.titleEn.textContent = t[1];
@@ -688,7 +804,13 @@ function tick(now) {
   els.titleName.classList.toggle('hot', lv >= 1);
 
   // 提示
-  if (mode === 'hand') {
+  if (viewMode === 'titan') {
+    setHint(
+      mode === 'hand'
+        ? '移动手掌 = 环视　｜　五指聚拢 = 返回云顶'
+        : '移动准星 = 环视　｜　点击 / 右键 / Esc = 返回云顶'
+    );
+  } else if (mode === 'hand') {
     if (lv === 0) setHint(overPlanet ? '捏合 → 选中土星' : '移动手掌，把准星对准土星');
     else if (lv === 1) setHint(armed ? '张开 = 放大　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁放大 / 退回');
     else if (lv === 2)
@@ -772,5 +894,15 @@ requestAnimationFrame(tick);
   if (params.get('nocalib') === '1') {
     els.calib.hidden = true;
     calibrating = true; // 阻止手势动作
+  }
+
+  // 直接进土卫六地表（截图 / 调试用）
+  if (params.get('moon') === 'titan') {
+    setTimeout(() => {
+      scene.goTo(2);
+      scene.p = 2;
+      scene.targetP = 2;
+    }, 500);
+    setTimeout(() => switchView('titan'), 1600);
   }
 }

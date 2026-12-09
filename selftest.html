@@ -185,6 +185,22 @@ try {
     belowMarks.every((m) => m.anchor && m.label && m.value),
     '有字段是空的'
   );
+
+  /* ---------------- 卫星入口 ---------------- */
+
+  const moons = saturn?.moons ?? [];
+  assert('23 卫星资料至少 3 颗', moons.length >= 3, `得到 ${moons.length} 颗`);
+  assert(
+    '24 每颗卫星都有半径 / 周期 / 一句说明',
+    moons.every((m) => m.radius && m.period && m.one),
+    '有字段是空的'
+  );
+  const titanMoon = moons.find((m) => m.hasSurface);
+  assert(
+    '25 土卫六的地表标注是 3–5 条',
+    !!titanMoon && titanMoon.surfaceMarks.length >= 3 && titanMoon.surfaceMarks.length <= 5,
+    `得到 ${titanMoon?.surfaceMarks?.length} 条`
+  );
 } catch (e) {
   results.push('EXCEPTION ' + (e && e.stack ? e.stack : e));
 }
