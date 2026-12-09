@@ -1,5 +1,6 @@
 import { SpaceScene } from './scene.js';
 import { HandTracker, buildCalibration } from './hand.js';
+import { getPlanet } from './planets.js';
 
 /* ============================================================
    交互层
@@ -47,6 +48,14 @@ const els = {
   calibFill: $('calibFill'),
   calibStatus: $('calibStatus'),
   calibSkip: $('calibSkip'),
+  card: $('card'),
+  cardNo: $('cardNo'),
+  cardName: $('cardName'),
+  cardEn: $('cardEn'),
+  cardSub: $('cardSub'),
+  cardFacts: $('cardFacts'),
+  cardSource: $('cardSource'),
+  cardDate: $('cardDate'),
 };
 
 /* ---------------- 全局错误可见化 ---------------- */
@@ -112,6 +121,67 @@ function setMode(next) {
     target.y = cur.y;
   }
 }
+
+/* ---------------- 行星知识卡 ---------------- */
+
+// 现在只做了土星；以后扩成八大行星时，这里改成读取场景里被选中的那颗
+const CARD_PLANET = 'saturn';
+
+function buildCard(planet) {
+  els.cardNo.textContent = String(planet.order).padStart(2, '0');
+  els.cardName.textContent = planet.name;
+  els.cardEn.textContent = planet.en;
+  els.cardSub.textContent = `${planet.kind} · 太阳系${planet.ordinal} · ${planet.distance}`;
+  els.cardSource.textContent = `数据来源 ${planet.source}`;
+  els.cardDate.textContent = planet.sourceDate;
+
+  els.cardFacts.replaceChildren(
+    ...planet.facts.map((f, i) => {
+      const li = document.createElement('li');
+      li.style.setProperty('--i', String(i));
+
+      const top = document.createElement('div');
+      top.className = 'f-top';
+
+      const label = document.createElement('span');
+      label.className = 'f-label';
+      label.textContent = f.label;
+
+      const value = document.createElement('span');
+      value.className = 'f-value';
+      value.textContent = f.value;
+      if (f.unit) {
+        const unit = document.createElement('i');
+        unit.className = 'u';
+        unit.textContent = f.unit;
+        value.append(unit);
+      }
+
+      top.append(label, value);
+
+      const note = document.createElement('div');
+      note.className = 'f-note';
+      note.textContent = f.note;
+
+      li.append(top, note);
+      return li;
+    })
+  );
+}
+
+/* 卡片只挂在「选中土星」这一级：选中 → 浮出，靠近近景 / 退回 → 收起。
+   用 settledLevel 而不是 p，动画途中不会闪。 */
+let cardLevel = -2;
+function syncCard(level) {
+  if (level === cardLevel) return;
+  cardLevel = level;
+  const on = level === 1;
+  els.card.classList.toggle('on', on);
+  els.card.setAttribute('aria-hidden', on ? 'false' : 'true');
+}
+
+const cardPlanet = getPlanet(CARD_PLANET);
+if (cardPlanet) buildCard(cardPlanet);
 
 /* ---------------- 三个动作 ---------------- */
 
@@ -438,6 +508,7 @@ function tick(now) {
   overPlanet = probe.hit && scene.settledLevel === 0;
 
   const lv = scene.settledLevel;
+  syncCard(lv);
 
   // 准星
   const reticleOn = mode !== 'none';
@@ -520,9 +591,14 @@ requestAnimationFrame(tick);
    ?auto=hand    跳过开场，直接连摄像头（没校准会走校准流程）
    ?level=1|2    直接跳到第几级
    ?nocalib=1    不弹校准
+   ?static=1     关掉所有过渡（无头截图用）
 ------------------------------------------------ */
 {
   const params = new URLSearchParams(location.search);
+  if (params.get('static') === '1') {
+    document.documentElement.classList.add('no-anim');
+  }
+
   const auto = params.get('auto');
   if (auto !== null && auto !== '0') {
     els.intro.style.display = 'none';

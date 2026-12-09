@@ -11,6 +11,7 @@ window.addEventListener('error', (e) => {
 </script>
 <script type="module">
 import { buildCalibration, classifyWithCalibration, featuresFrom, PoseDebouncer } from './js/hand.js';
+import { PLANET_LIST, getPlanet } from './js/planets.js';
 
 const results = [];
 const assert = (name, ok, detail = '') =>
@@ -145,6 +146,25 @@ try {
     if (cls(v) === 'open') okBig++;
   }
   assert('14 手型略有差别仍能认 (>45/50)', okBig >= 45, `只有 ${okBig}/50`);
+
+  /* ---------------- 知识卡数据（js/planets.js） ----------------
+     卡片内容在这里守一道：条数、字段、编号，改了内容忘了填就会红。 */
+
+  const saturn = getPlanet('saturn');
+  assert('15 土星资料存在', !!saturn, 'getPlanet("saturn") 返回空');
+
+  const nFacts = saturn ? saturn.facts.length : -1;
+  assert('16 知识卡是 3–5 条', nFacts >= 3 && nFacts <= 5, `得到 ${nFacts} 条`);
+
+  const factsOk =
+    !!saturn && saturn.facts.every((f) => f.label && f.value && f.note);
+  assert('17 每条知识都有标题 / 数值 / 说明', factsOk, '有字段是空的');
+
+  const orders = PLANET_LIST.map((p) => p.order);
+  const ordersOk =
+    new Set(orders).size === orders.length &&
+    orders.every((o, i) => i === 0 || o > orders[i - 1]);
+  assert('18 行星编号不重复且递增', ordersOk, `得到 [${orders.join(',')}]`);
 } catch (e) {
   results.push('EXCEPTION ' + (e && e.stack ? e.stack : e));
 }
