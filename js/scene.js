@@ -223,9 +223,20 @@ export class SpaceScene {
     this.orbitSpeed = 0;
     this.lookAtPoint = new THREE.Vector3(2.2, 0, -0.6);
 
-    // 土星起始位置（正好落在示意轨道上）
-    const theta = 2.2;
-    this.homePos = new THREE.Vector3(Math.sin(theta) * 9.0, 0.35, Math.cos(theta) * 9.0);
+    // 土星起始位置（正好落在示意轨道上）；这个角度会随时间慢慢增大，让行星真的绕起来
+    this.planetTheta = 2.2;
+    this.homePos = new THREE.Vector3(
+      Math.sin(this.planetTheta) * 9.0,
+      0.35,
+      Math.cos(this.planetTheta) * 9.0
+    );
+    // 7 分钟一圈：慢到能瞄准，又不至于看不出在动
+    this.planetOrbitSpeed = 0.015;
+    // 自转：约 40 秒一圈，近景时云带明显在流
+    this.spinSpeed = 0.16;
+    this.starMats = [];
+    // 云顶场景接管画面时，主场景只算不画
+    this.skipRender = false;
 
     this.hover = false;
 
@@ -285,6 +296,7 @@ export class SpaceScene {
         depthWrite: false,
       });
       this.scene.add(new THREE.Points(geo, mat));
+      this.starMats.push({ mat, base: L.opacity, phase: Math.random() * Math.PI * 2 });
     }
   }
 
@@ -443,9 +455,15 @@ export class SpaceScene {
     }
 
     if (this.p <= 0.0001) {
-      // 太阳系视角：缓慢公转
-      const slow = this.hover ? 0.06 : 1;
-      this.orbitAngle += this.orbitSpeed * slow * dt;
+      // 太阳系视角：土星沿示意轨道慢慢绕。准星靠近时自动减速，
+      // 既看得出在动，又不至于用手去追一个跑掉的目标
+      const slow = this.hover ? 0.08 : 1;
+      this.planetTheta += this.planetOrbitSpeed * slow * dt;
+      this.homePos.set(
+        Math.sin(this.planetTheta) * 9.0,
+        0.35,
+        Math.cos(this.planetTheta) * 9.0
+      );
       this._applyOrbitCamera();
       this.saturnGroup.position.copy(this.homePos);
     } else {
@@ -457,10 +475,22 @@ export class SpaceScene {
 
       const k = easeInOutCubic(Math.min(1, this.p));
       this.saturnGroup.position.lerpVectors(this.homePos, this.frontPos, k);
+
+      // 定住之后给一点手持感：镜头极慢地飘，画面才不会像一张静止截图
+      const sway = Math.max(0, Math.min(1, (this.p - 1) * 4));
+      const tt = performance.now() * 0.001;
+      this.camera.position.x += Math.sin(tt * 0.33) * 0.05 * sway;
+      this.camera.position.y += Math.sin(tt * 0.21 + 1.1) * 0.03 * sway;
     }
 
-    // 自转
-    this.planet.rotation.y += dt * 0.055;
+    // 自转：云带一直在流
+    this.planet.rotation.y += dt * this.spinSpeed;
+
+    // 星点呼吸 / 太阳光晕轻微起伏
+    const tNow = performance.now() * 0.001;
+    for (const s of this.starMats) {
+      s.mat.opacity = s.base * (0.9 + 0.1 * Math.sin(tNow * 1.6 + s.phase));
+    }
 
     // 推进时压暗背景元素，让土星成为唯一主体
     const dim = Math.min(1, this.p);
@@ -470,7 +500,8 @@ export class SpaceScene {
     // 太阳在示意尺度下离土星太近，凑近看会变成一堵墙，所以整段淡出
     const sunFade = Math.max(0, 1 - dim * 1.15);
     this.sun.material.opacity = sunFade;
-    this.sunGlow.material.opacity = 0.9 * Math.max(0, 1 - dim * 1.1);
+    this.sunGlow.material.opacity =
+      0.9 * Math.max(0, 1 - dim * 1.1) * (0.94 + 0.06 * Math.sin(tNow * 1.1));
     this.sun.visible = sunFade > 0.004;
     this.sunGlow.visible = this.sunGlow.material.opacity > 0.004;
 
@@ -487,6 +518,10 @@ export class SpaceScene {
 
     this.halo.material.opacity = 0.16 + 0.1 * dim;
 
+    if (!this.skipRender) this.render();
+  }
+
+  render() {
     this.renderer.render(this.scene, this.camera);
   }
 

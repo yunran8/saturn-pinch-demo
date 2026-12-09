@@ -165,6 +165,16 @@ try {
     new Set(orders).size === orders.length &&
     orders.every((o, i) => i === 0 || o > orders[i - 1]);
   assert('18 行星编号不重复且递增', ordersOk, `得到 [${orders.join(',')}]`);
+
+  /* ---------------- 云顶场景的知识标注 ---------------- */
+
+  const marks = saturn?.surface?.marks ?? [];
+  assert('19 云顶标注是 3–5 条', marks.length >= 3 && marks.length <= 5, `得到 ${marks.length} 条`);
+  assert(
+    '20 每条标注都有锚点 / 标题 / 数值',
+    marks.every((m) => m.anchor && m.label && m.value),
+    '有字段是空的'
+  );
 } catch (e) {
   results.push('EXCEPTION ' + (e && e.stack ? e.stack : e));
 }

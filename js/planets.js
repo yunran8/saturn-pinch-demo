@@ -52,6 +52,20 @@ export const PLANETS = {
     ],
     source: 'NASA NSSDCA',
     sourceDate: '2025-03',
+
+    /* 云顶场景（第 2 级）里的知识标注。
+       anchor 是 js/surface.js 里预先摆好的 3D 点，文字在这里。 */
+    surface: {
+      title: '云顶',
+      en: 'CLOUD TOPS',
+      lead: '土星没有固体地面。你悬在云层顶端，脚下是氨冰晶组成的云海。',
+      marks: [
+        { anchor: 'ring', label: '光环', value: '水冰碎块 · 厚 5–30 米' },
+        { anchor: 'wind', label: '风速', value: '最高 400 m/s' },
+        { anchor: 'temp', label: '云顶温度', value: '−139 °C（1 巴）' },
+        { anchor: 'air', label: '大气', value: '96.3% 氢 · 3.25% 氦' },
+      ],
+    },
   },
 };
 

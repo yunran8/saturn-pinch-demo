@@ -88,6 +88,18 @@ const POSES = ['open', 'pinch', 'fist'];
 export const POSE_LABEL = { open: '张开', pinch: '捏合', fist: '五指聚拢' };
 
 const dist3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+
+/* 手有没有完整落在画面里。
+   手贴边或出画时，MediaPipe 补出来的关节点是残缺的，特征会整体塌掉——
+   表现为"明明是张开的手，却被判成别的"。这种帧必须直接丢掉，不能参与判定。 */
+export function fullyInFrame(lm, margin = 0.03) {
+  for (let i = 0; i < lm.length; i++) {
+    const p = lm[i];
+    if (!p) return false;
+    if (p.x < margin || p.x > 1 - margin || p.y < margin || p.y > 1 - margin) return false;
+  }
+  return true;
+}
 const euclid = (a, b) => {
   let s = 0;
   for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2;
@@ -164,6 +176,7 @@ export class HandTracker {
     this.calib = null;
     this.match = { d1: Infinity, d2: Infinity, best: null };
     this.lm = null;
+    this.inFrame = true;   // 手是否完整在画面内（贴边时关节点不可信）
 
     this.onMove = null;
     this.onPose = null;
@@ -284,6 +297,25 @@ export class HandTracker {
     this.visible = true;
     this.lm = imgLm;
 
+    // 准星位置始终跟随手掌（哪怕手在边上）
+    if (this.onMove) this.onMove(remap(1 - imgLm[9].x), remap(imgLm[9].y));
+
+    /* 手贴边或出画 → 关节点残缺 → 特征全错。
+       这种帧不参与判定，姿态直接归"无"，并打标记让界面提示。
+       （截图里"明明是张开的手却判成五指聚拢"，就是手卡在画面右上角造成的） */
+    this.inFrame = fullyInFrame(imgLm);
+    if (!this.inFrame) {
+      this._smooth = null;
+      this.debouncer = new PoseDebouncer();
+      this.candidate = 'none';
+      this.candidateProgress = 0;
+      if (this.pose !== 'none') {
+        this.pose = 'none';
+        if (this.onPose) this.onPose('none');
+      }
+      return;
+    }
+
     const pts = worldLm && worldLm.length === 21 ? worldLm : imgLm;
     const raw = featuresFrom(pts);
 
@@ -297,8 +329,6 @@ export class HandTracker {
     const f = this._smooth;
 
     if (this._capture) this._capture.push(f.slice());
-
-    if (this.onMove) this.onMove(remap(1 - imgLm[9].x), remap(imgLm[9].y));
 
     const r = classifyWithCalibration(f, this.calib);
     this.match = { d1: r.d1, d2: r.d2, best: r.best };
@@ -317,6 +347,7 @@ export class HandTracker {
   get poseLabel() {
     if (!this.calib) return '未校准';
     if (!this.visible) return '未检测到手';
+    if (!this.inFrame) return '手贴边了';
     return POSE_LABEL[this.pose] || '—';
   }
 

@@ -1,4 +1,5 @@
 import { SpaceScene } from './scene.js';
+import { SurfaceScene } from './surface.js';
 import { HandTracker, buildCalibration } from './hand.js';
 import { getPlanet } from './planets.js';
 
@@ -56,6 +57,8 @@ const els = {
   cardFacts: $('cardFacts'),
   cardSource: $('cardSource'),
   cardDate: $('cardDate'),
+  surfaceCanvas: $('surface'),
+  marks: $('marks'),
 };
 
 /* ---------------- 全局错误可见化 ---------------- */
@@ -71,8 +74,9 @@ window.addEventListener('unhandledrejection', (e) => showError(`[reject] ${e.rea
 /* ---------------- 场景 ---------------- */
 
 const scene = new SpaceScene(els.canvas);
+const surface = new SurfaceScene(els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
-window.__demo = { scene, tracker, runCalibration };
+window.__demo = { scene, surface, tracker, runCalibration };
 
 /* ---------------- 状态 ---------------- */
 
@@ -182,6 +186,68 @@ function syncCard(level) {
 
 const cardPlanet = getPlanet(CARD_PLANET);
 if (cardPlanet) buildCard(cardPlanet);
+
+/* ---------------- 云顶场景 + 知识标注 ---------------- */
+
+function buildMarks(planet) {
+  if (!planet?.surface?.marks) return;
+  els.marks.replaceChildren(
+    ...planet.surface.marks.map((m) => {
+      const el = document.createElement('div');
+      el.className = 'mark hide';
+      el.dataset.anchor = m.anchor;
+
+      const dot = document.createElement('span');
+      dot.className = 'm-dot';
+
+      const line = document.createElement('span');
+      line.className = 'm-line';
+
+      const body = document.createElement('span');
+      body.className = 'm-body';
+      const key = document.createElement('b');
+      key.className = 'm-k';
+      key.textContent = m.label;
+      const value = document.createElement('i');
+      value.className = 'm-v';
+      value.textContent = m.value;
+      body.append(key, value);
+
+      el.append(dot, line, body);
+      return el;
+    })
+  );
+}
+
+/* 第 2 级不再把相机怼到土星表面：淡出太空，切到云顶场景 */
+let surfaceOn = false;
+
+function syncSurface(on) {
+  if (surfaceOn === on) return;
+  surfaceOn = on;
+  document.body.classList.toggle('surface', on);
+  scene.skipRender = on;
+  if (on) {
+    surface.resize();
+    surface.activate();
+  }
+}
+
+/* 知识标注跟着 3D 锚点走，环视时会一起移动 */
+function updateMarks() {
+  for (const el of els.marks.children) {
+    const p = surface.project(el.dataset.anchor);
+    if (!p.visible) {
+      el.classList.add('hide');
+      continue;
+    }
+    el.classList.remove('hide');
+    el.classList.toggle('flip', p.x > view.w - 300);
+    el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0)`;
+  }
+}
+
+if (cardPlanet) buildMarks(cardPlanet);
 
 /* ---------------- 三个动作 ---------------- */
 
@@ -314,6 +380,21 @@ const CALIB_STEPS = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** 一组特征样本的平均离散度：手在动 → 数值大 */
+function rawSpread(frames) {
+  if (!frames.length) return 0;
+  const dim = frames[0].length;
+  const mean = new Array(dim).fill(0);
+  for (const f of frames) for (let i = 0; i < dim; i++) mean[i] += f[i] / frames.length;
+  let s = 0;
+  for (const f of frames) {
+    let d = 0;
+    for (let i = 0; i < dim; i++) d += (f[i] - mean[i]) ** 2;
+    s += Math.sqrt(d);
+  }
+  return s / frames.length;
+}
+
 async function waitHand(timeoutMs) {
   const t0 = performance.now();
   while (performance.now() - t0 < timeoutMs) {
@@ -372,9 +453,17 @@ async function runCalibration() {
         continue;
       }
 
+      els.calibStatus.textContent = '手保持稳定，准备采样…';
+      // 先把上一个姿势的残留甩掉：手摆稳再开始采，避免把"上一个手势"录进去
+      await sleep(700);
+      if (!tracker.visible || !tracker.inFrame) {
+        els.calibStatus.textContent = '手要完整放进画面中间';
+        continue;
+      }
+
       els.calibStatus.textContent = '保持住…';
       tracker.beginCapture();
-      await countdown(1500, (p) => {
+      await countdown(1400, (p) => {
         els.calibFill.style.width = `${(p * 100).toFixed(0)}%`;
       });
       const frames = tracker.endCapture();
@@ -382,6 +471,13 @@ async function runCalibration() {
       if (frames.length < 10) {
         els.calibStatus.textContent = `只收到 ${frames.length} 帧，手可能出画了`;
         await sleep(700);
+        continue;
+      }
+      // 采样期间抖动太大 = 手在动，这一遍作废（否则会把"上一个姿势"录进去）
+      const sp = rawSpread(frames);
+      if (sp > 0.45) {
+        els.calibStatus.textContent = `这一步手在动（抖动 ${sp.toFixed(2)}），保持不动再来`;
+        await sleep(800);
         continue;
       }
       samples[s.key] = frames;
@@ -502,7 +598,15 @@ function tick(now) {
   const py = cur.y * view.h;
 
   scene.hover = scene.settledLevel === 0 && overPlanet;
+  // 等推近动画走到后半段再切云顶，避免看到一张冻在半路的画面
+  syncSurface(scene.targetP >= 2 && scene.p > 1.7);
   scene.update(dt);
+
+  if (surfaceOn) {
+    surface.look(cur.x, cur.y);
+    surface.update(dt);
+    updateMarks();
+  }
 
   const probe = scene.hitTest(px, py);
   overPlanet = probe.hit && scene.settledLevel === 0;
@@ -535,7 +639,7 @@ function tick(now) {
   const titles = [
     ['太阳系', 'SOLAR SYSTEM'],
     ['土星', 'SATURN'],
-    ['土星 · 近景', 'SURFACE APPROACH'],
+    ['土星 · 云顶', 'CLOUD TOPS'],
   ];
   const t = titles[lv >= 0 ? lv : scene.p < 0.5 ? 0 : scene.p < 1.5 ? 1 : 2];
   if (els.titleName.textContent !== t[0]) {
@@ -547,16 +651,20 @@ function tick(now) {
   // 提示
   if (mode === 'hand') {
     if (lv === 0) setHint(overPlanet ? '捏合 → 选中土星' : '移动手掌，把准星对准土星');
-    else if (lv === 1) setHint(armed ? '张开 = 放大　｜　握拳保持 = 退回' : '先捏合一下 → 解锁放大 / 退回');
-    else if (lv === 2) setHint(armed ? '握拳保持 = 退回' : '先捏合一下 → 解锁退回');
+    else if (lv === 1) setHint(armed ? '张开 = 放大　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁放大 / 退回');
+    else if (lv === 2)
+      setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁退回（移动手掌可环视）');
     else setHint('　');
   } else {
     if (lv === 0) setHint(overPlanet ? '点击 → 选中土星' : '移动准星，对准土星');
     else if (lv === 1) setHint('点击 = 放大　｜　右键 / Esc = 退回');
-    else if (lv === 2) setHint('右键 / Esc = 退回');
+    else if (lv === 2) setHint('移动准星 = 环视　｜　右键 / Esc = 退回');
     else setHint('　');
   }
   els.hintbar.classList.toggle('hot', overPlanet || armed);
+
+  // 手贴边时优先提示挪回画面中间（关节点残缺，判定不可信）
+  if (mode === 'hand' && tracker.visible && !tracker.inFrame) setHint('手往画面中间挪，别贴边');
 
   // 面板
   if (mode === 'hand') {
