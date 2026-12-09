@@ -1,6 +1,7 @@
-# 依赖与模型（可下载，不入库）
-vendor/
-assets/*.task
+# 依赖与模型：为了让协作者 clone 下来就能直接跑，three.js 和 MediaPipe 已入库。
+# 如果以后想换成 npm 安装、仓库只留源码，取消下面两行的注释即可。
+# vendor/
+# assets/*.task
 
 # 临时文件
 .tmp*

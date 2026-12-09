@@ -14,6 +14,10 @@
 
 手动启动：`node serve.mjs 8123`
 
+> 仓库里已经包含 `vendor/`（three.js）和 `assets/hand_landmarker.task`（MediaPipe 手部模型），
+> 克隆下来双击 `启动演示.bat` 就能跑，不需要联网下载。
+> 第三方许可：three.js（MIT）、MediaPipe Tasks Vision 与 hand_landmarker 模型（Apache 2.0）。
+
 ---
 
 ## 先校准，再用
