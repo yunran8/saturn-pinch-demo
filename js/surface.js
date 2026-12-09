@@ -68,9 +68,9 @@ function makeTerrainTexture() {
       const n = fbm((x / S) * 6.0, (y / S) * 6.0, 5) * 0.7 + fbm((x / S) * 15 + 9, (y / S) * 15 + 4, 4) * 0.3;
       const t = 0.25 + n * 0.95;
       const i = (y * S + x) * 4;
-      img.data[i] = Math.min(255, 172 + t * 74);
-      img.data[i + 1] = Math.min(255, 160 + t * 72);
-      img.data[i + 2] = Math.min(255, 142 + t * 72);
+      img.data[i] = Math.min(255, 206 + t * 46);
+      img.data[i + 1] = Math.min(255, 198 + t * 46);
+      img.data[i + 2] = Math.min(255, 186 + t * 46);
       img.data[i + 3] = 255;
     }
   }
@@ -183,7 +183,7 @@ export class SurfaceScene {
     this.renderer.toneMappingExposure = 0.95;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0xb07a4a, 0.0010);
+    this.scene.fog = new THREE.FogExp2(0xc7a071, 0.0009);
 
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 9000);
     this.camera.rotation.order = 'YXZ';
@@ -208,6 +208,7 @@ export class SurfaceScene {
     this._buildTerrain();
     this._buildRingBand();
     this._buildClouds();
+    this._buildBillows();
     this._buildParticles();
 
     this.resize();
@@ -263,14 +264,14 @@ export class SurfaceScene {
   }
 
   _buildLights() {
-    const sun = new THREE.DirectionalLight(0xffdcb0, 2.6);
+    const sun = new THREE.DirectionalLight(0xffe8c8, 2.3);
     sun.position.copy(SUN_DIR).multiplyScalar(800);
     this.scene.add(sun);
 
-    const hemi = new THREE.HemisphereLight(0x9db6d8, 0x6b4526, 0.75);
+    const hemi = new THREE.HemisphereLight(0xc3d2e8, 0x6d5c4a, 0.68);
     this.scene.add(hemi);
 
-    const fill = new THREE.AmbientLight(0x2b3550, 0.5);
+    const fill = new THREE.AmbientLight(0x39435c, 0.3);
     this.scene.add(fill);
   }
 
@@ -282,16 +283,16 @@ export class SurfaceScene {
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      const big = fbm(x * 0.0045 + 11.3, z * 0.0045 + 4.7, 4);
-      const small = fbm(x * 0.03 + 3.1, z * 0.03 + 8.9, 3);
-      // 云海是软起伏：大尺度缓坡 + 小尺度絮状
-      pos.setY(i, (big - 0.5) * 26 + (small - 0.5) * 2.2);
+      const big = fbm(x * 0.0034 + 11.3, z * 0.0034 + 4.7, 4);
+      const mid = fbm(x * 0.012 + 3.1, z * 0.012 + 8.9, 3);
+      // 云海是软包：大尺度圆缓起伏 + 一点点絮状，不要沙丘那种颗粒感
+      pos.setY(i, (big - 0.5) * 34 + (mid - 0.5) * 5.5);
     }
     geo.computeVertexNormals();
 
     const mat = new THREE.MeshStandardMaterial({
       map: makeTerrainTexture(),
-      color: 0xf2e6d2,
+      color: 0xfbf6ea,
       roughness: 1,
       metalness: 0,
     });
@@ -359,6 +360,31 @@ export class SurfaceScene {
       sprite.scale.set(380 + rnd(i + 4) * 520, 100 + rnd(i + 5) * 120, 1);
       this.scene.add(sprite);
       this.clouds.push({ sprite, baseX: sprite.position.x, drift: 4 + rnd(i + 6) * 6 });
+    }
+  }
+
+  _buildBillows() {
+    const tex = makeSoftCloudTexture();
+    this.billows = [];
+    const rnd = (i) => hash(i * 5.1, i * 2.3);
+
+    for (let i = 0; i < 6; i++) {
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: tex,
+          transparent: true,
+          depthWrite: false,
+          opacity: 0.15 + rnd(i) * 0.13,
+          color: 0xfff6e6,
+          fog: false,
+        })
+      );
+      const side = i % 2 === 0 ? 1 : -1;
+      // 贴着云面的一团团云包：给近景一点体积，不然像一张铺开的纸
+      sprite.position.set(side * (80 + rnd(i + 1) * 300), 2 + rnd(i + 2) * 26, -70 - rnd(i + 3) * 240);
+      sprite.scale.set(240 + rnd(i + 4) * 260, 80 + rnd(i + 5) * 80, 1);
+      this.scene.add(sprite);
+      this.billows.push({ sprite, baseX: sprite.position.x, drift: 2 + rnd(i + 6) * 4 });
     }
   }
 
@@ -441,6 +467,10 @@ export class SurfaceScene {
     // 远景云团漂移
     for (const c of this.clouds) {
       c.sprite.position.x = c.baseX + Math.sin(this.t * 0.04 + c.drift) * 26;
+    }
+    // 近景云包：更慢、幅度更大，像被风推着走
+    for (const b of this.billows) {
+      b.sprite.position.x = b.baseX + Math.sin(this.t * 0.03 + b.drift) * 18;
     }
 
     this.renderer.render(this.scene, this.camera);
