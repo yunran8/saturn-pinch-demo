@@ -335,7 +335,7 @@ export class SpaceScene {
     // 7 分钟一圈：慢到能瞄准，又不至于看不出在动
     this.planetOrbitSpeed = 0.015;
     // 自转：约 40 秒一圈，近景时云带明显在流
-    this.spinSpeed = 0.16;
+    this.spinSpeed = 0.24;
     this.starMats = [];
     // 云顶场景接管画面时，主场景只算不画
     this.skipRender = false;
@@ -617,9 +617,18 @@ export class SpaceScene {
       const k = easeInOutCubic(Math.min(1, this.p));
       this.saturnGroup.position.lerpVectors(this.homePos, this.frontPos, k);
 
-      // 定住之后给一点手持感：镜头极慢地飘，画面才不会像一张静止截图
-      const sway = Math.max(0, Math.min(1, (this.p - 1) * 4));
+      // 定住之后镜头绕土星极慢地偏一点：光环的角度会变，画面立刻有"立体感"
       const tt = performance.now() * 0.001;
+      const drift = Math.min(1, Math.max(0, (this.p - 0.95) * 8)) * 0.06;
+      const a = tt * 0.02 + Math.sin(tt * 0.17) * drift * 0.35;
+      const rel = this.camera.position.clone().sub(this.frontPos);
+      rel.applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
+      rel.applyAxisAngle(new THREE.Vector3(1, 0, 0), Math.sin(tt * 0.11 + 0.7) * drift * 0.25);
+      this.camera.position.copy(this.frontPos).add(rel);
+      this.camera.lookAt(this.frontPos);
+
+      // 再叠一点手持感：镜头极慢地飘
+      const sway = Math.max(0, Math.min(1, (this.p - 1) * 4));
       this.camera.position.x += Math.sin(tt * 0.33) * 0.05 * sway;
       this.camera.position.y += Math.sin(tt * 0.21 + 1.1) * 0.03 * sway;
     }
@@ -662,7 +671,7 @@ export class SpaceScene {
     this.fillLight.target.updateMatrixWorld();
     this.fillLight.intensity = 1.25 * dim;
 
-    this.halo.material.opacity = 0.16 + 0.1 * dim;
+    this.halo.material.opacity = 0.16 + 0.1 * dim + 0.012 * Math.sin(tNow * 0.8);
 
     if (!this.skipRender) this.render();
   }
