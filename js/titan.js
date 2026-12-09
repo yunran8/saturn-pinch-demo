@@ -49,52 +49,6 @@ function fbm(x, y, oct = 5) {
 /* ---------------- 贴图 ---------------- */
 
 // 冰砾地面：深灰底 + 浅色圆砾，Huygens 着陆点的观感
-function makeGroundTexture() {
-  const S = 512;
-  const cv = document.createElement('canvas');
-  cv.width = S;
-  cv.height = S;
-  const ctx = cv.getContext('2d');
-
-  ctx.fillStyle = '#6b5847';
-  ctx.fillRect(0, 0, S, S);
-
-  // 细颗粒
-  for (let i = 0; i < 9000; i++) {
-    const x = Math.random() * S;
-    const y = Math.random() * S;
-    const r = 0.6 + Math.random() * 1.6;
-    const v = 90 + Math.random() * 90;
-    ctx.fillStyle = `rgba(${v | 0},${(v * 0.86) | 0},${(v * 0.7) | 0},${0.25 + Math.random() * 0.3})`;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // 圆润的水冰砾石
-  for (let i = 0; i < 260; i++) {
-    const x = Math.random() * S;
-    const y = Math.random() * S;
-    const r = 2 + Math.random() * 5;
-    const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.4, 0, x, y, r);
-    g.addColorStop(0, 'rgba(226,214,196,0.95)');
-    g.addColorStop(0.6, 'rgba(188,172,150,0.8)');
-    g.addColorStop(1, 'rgba(120,104,86,0.1)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = THREE.MirroredRepeatWrapping;
-  tex.wrapT = THREE.MirroredRepeatWrapping;
-  tex.repeat.set(26, 26);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
 function makeSoftTexture() {
   const S = 256;
   const cv = document.createElement('canvas');
@@ -211,7 +165,7 @@ export class TitanScene {
   }
 
   _buildGround() {
-    const geo = new THREE.PlaneGeometry(1600, 1600, 120, 120);
+    const geo = new THREE.PlaneGeometry(1600, 1600, 140, 140);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
@@ -223,11 +177,96 @@ export class TitanScene {
     }
     geo.computeVertexNormals();
 
-    const mat = new THREE.MeshStandardMaterial({
-      map: makeGroundTexture(),
-      color: 0xbfae98,
-      roughness: 0.95,
-      metalness: 0,
+    /* 地面同样改成程序化着色器：冰砾 + 有机颗粒逐像素生成，近处不会糊成色块 */
+    const mat = new THREE.ShaderMaterial({
+      toneMapped: true,
+      uniforms: {
+        uSun: { value: SUN_DIR.clone() },
+        uFogColor: { value: new THREE.Color(0xa86a3c) },
+        uFogDensity: { value: 0.02 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorld;
+        varying vec3 vNormal;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorld = wp.xyz;
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying vec3 vWorld;
+        varying vec3 vNormal;
+        uniform vec3 uSun;
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+
+        float hash(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+        float fbm(vec2 p) {
+          float s = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+          for (int i = 0; i < 4; i++) {
+            s += a * noise(p);
+            p = rot * p * 2.02;
+            a *= 0.5;
+          }
+          return s;
+        }
+
+        float hgt(vec2 p) {
+          float base = fbm(p * 0.05);
+          float grain = noise(p * 2.4) * 0.5 + noise(p * 5.1) * 0.5;
+          return base * 0.78 + grain * 0.22;
+        }
+
+        void main() {
+          vec2 p = vWorld.xz;
+          float h = hgt(p);
+          float e = 0.08;
+          float hx = hgt(p + vec2(e, 0.0));
+          float hz = hgt(p + vec2(0.0, e));
+          vec3 n = normalize(vec3(-(hx - h) / e * 0.35, 1.0, -(hz - h) / e * 0.35));
+
+          float dist = length(vWorld - cameraPosition);
+          // 冰砾：高频噪声越过阈值的部分打成浅色颗粒；远处淡出，避免闪烁
+          float nearFade = 1.0 - smoothstep(40.0, 140.0, dist);
+          float pebble = smoothstep(0.68, 0.78, noise(p * 3.4) * 0.55 + noise(p * 7.5) * 0.45) * nearFade;
+
+          vec3 soil = mix(vec3(0.10, 0.065, 0.045), vec3(0.22, 0.145, 0.095), h);
+          vec3 ice = vec3(0.60, 0.55, 0.48);
+          vec3 albedo = mix(soil, ice, pebble * 0.72);
+
+          vec3 L = normalize(uSun);
+          float diff = clamp(dot(n, L), 0.0, 1.0);
+          vec3 col = albedo * (0.45 + 0.75 * diff);
+          // 橙色大气给地面染的暖色
+          col *= vec3(1.10, 0.86, 0.62);
+
+          float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+          col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
     });
 
     this.ground = new THREE.Mesh(geo, mat);

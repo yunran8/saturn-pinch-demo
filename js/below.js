@@ -54,42 +54,6 @@ function fbm(x, y, octaves = 5) {
 /* ---------------- 贴图 ---------------- */
 
 // 云底：暗棕色、拉长的絮状纹理，靠近一侧稍亮（上方透下来的光）
-function makeCeilingTexture() {
-  const W = 1024;
-  const H = 512;
-  const cv = document.createElement('canvas');
-  cv.width = W;
-  cv.height = H;
-  const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(W, H);
-
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const u = x / W;
-      const v = y / H;
-      // 横向拉长：云底是条带状
-      const n = fbm(u * 3.4, v * 9.0, 5) * 0.65 + fbm(u * 9.0 + 4.1, v * 22.0 + 7.3, 3) * 0.35;
-      const t = 0.18 + n * 0.9;
-      // 左侧（朝太阳一侧）亮一点
-      const light = 0.72 + 0.5 * (1 - Math.abs(u - 0.18));
-      const i = (y * W + x) * 4;
-      img.data[i] = Math.min(255, (34 + t * 150) * light);
-      img.data[i + 1] = Math.min(255, (22 + t * 96) * light);
-      img.data[i + 2] = Math.min(255, (15 + t * 56) * light);
-      img.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 3);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
 // 闪电 / 仪器灯的软光斑
 function makeGlowTexture(inner = 'rgba(255,245,220,1)', mid = 'rgba(255,190,110,0.55)') {
   const S = 256;
@@ -184,15 +148,81 @@ export class BelowScene {
   }
 
   _buildCeiling() {
-    const geo = new THREE.PlaneGeometry(3000, 3000);
+    const geo = new THREE.PlaneGeometry(3000, 3000, 1, 1);
     geo.rotateX(Math.PI / 2); // 面朝下
-    const mat = new THREE.MeshBasicMaterial({
-      map: makeCeilingTexture(),
-      color: 0xffffff,
+
+    /* 云底同样用程序化着色器：贴图在近处会被放大成色块 */
+    const mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.92,
-      fog: true,
+      toneMapped: true,
+      uniforms: {
+        uFogColor: { value: new THREE.Color(0x1a100a) },
+        uFogDensity: { value: 0.0014 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorld;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorld = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying vec3 vWorld;
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+
+        float hash(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+        float fbm(vec2 p) {
+          float s = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+          for (int i = 0; i < 4; i++) {
+            s += a * noise(p);
+            p = rot * p * 2.02;
+            a *= 0.5;
+          }
+          return s;
+        }
+
+        void main() {
+          vec2 p = vWorld.xz;
+          // 横向拉长，像被高空风吹出的条带
+          vec2 q = vec2(fbm(p * 0.004), fbm(p * 0.004 + 3.7));
+          float h = fbm(vec2(p.x * 0.0035, p.y * 0.016) + q * 0.9);
+          float fine = fbm(vec2(p.x * 0.02, p.y * 0.09) + q * 0.4);
+          float v = h * 0.72 + fine * 0.28;
+
+          vec3 dark = vec3(0.035, 0.022, 0.014);
+          vec3 warm = vec3(0.34, 0.20, 0.10);
+          vec3 col = mix(dark, warm, smoothstep(0.15, 0.85, v));
+          // 靠近"太阳那侧"稍亮
+          col *= 0.75 + 0.55 * smoothstep(-1400.0, 900.0, p.x);
+
+          float dist = length(vWorld - cameraPosition);
+          float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+          col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
     });
     this.ceiling = new THREE.Mesh(geo, mat);
     this.ceiling.position.set(0, 120, -260);
@@ -213,15 +243,14 @@ export class BelowScene {
     this.horizonGlow.scale.set(2600, 340, 1);
     this.scene.add(this.horizonGlow);
 
-    // 云底再往下一点的一层薄雾，增加"压顶"的体积
+    // 云底再往下一点的一层薄雾，增加"压顶"的体积（不用贴图，避免放大成色块）
     this.veil = new THREE.Mesh(
       new THREE.PlaneGeometry(2600, 2600),
       new THREE.MeshBasicMaterial({
-        map: makeCeilingTexture(),
-        color: 0x5a3b22,
+        color: 0x2a1a10,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.25,
+        opacity: 0.22,
         depthWrite: false,
         fog: true,
       })

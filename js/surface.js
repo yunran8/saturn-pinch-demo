@@ -55,37 +55,6 @@ function fbm(x, y, octaves = 5) {
 /* ---------------- 程序化贴图 ---------------- */
 
 // 云海表面：暖米色，带一点絮状起伏
-function makeTerrainTexture() {
-  const S = 512;
-  const cv = document.createElement('canvas');
-  cv.width = S;
-  cv.height = S;
-  const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(S, S);
-
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const n = fbm((x / S) * 6.0, (y / S) * 6.0, 5) * 0.7 + fbm((x / S) * 15 + 9, (y / S) * 15 + 4, 4) * 0.3;
-      const t = 0.25 + n * 0.95;
-      const i = (y * S + x) * 4;
-      img.data[i] = Math.min(255, 206 + t * 46);
-      img.data[i + 1] = Math.min(255, 198 + t * 46);
-      img.data[i + 2] = Math.min(255, 186 + t * 46);
-      img.data[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-
-  const tex = new THREE.CanvasTexture(cv);
-  // 噪声贴图左右边缘对不上，用重复会在拼接处留一条竖缝；镜像重复看不出来
-  tex.wrapS = THREE.MirroredRepeatWrapping;
-  tex.wrapT = THREE.MirroredRepeatWrapping;
-  tex.repeat.set(22, 22);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
 // 光环：从云顶仰望时，它是一整条横跨天际的亮带，中间有卡西尼缝
 function makeRingBandTexture() {
   const W = 1024;
@@ -310,7 +279,7 @@ export class SurfaceScene {
   }
 
   _buildTerrain() {
-    const geo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, 180, 180);
+    const geo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, 220, 220);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
@@ -324,11 +293,100 @@ export class SurfaceScene {
     }
     geo.computeVertexNormals();
 
-    const mat = new THREE.MeshStandardMaterial({
-      map: makeTerrainTexture(),
-      color: 0xfbf6ea,
-      roughness: 1,
-      metalness: 0,
+    /* 云面用程序化着色器，不用贴图：
+       贴图在近处会被放成马赛克；逐像素 fBm 有无限细节，也不会重复。 */
+    const mat = new THREE.ShaderMaterial({
+      toneMapped: true,
+      uniforms: {
+        uSun: { value: SUN_DIR.clone() },
+        uFogColor: { value: new THREE.Color(0xc7a071) },
+        uFogDensity: { value: 0.0009 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorld;
+        varying vec3 vNormal;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorld = wp.xyz;
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying vec3 vWorld;
+        varying vec3 vNormal;
+        uniform vec3 uSun;
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+
+        float hash(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          float a = hash(i);
+          float b = hash(i + vec2(1.0, 0.0));
+          float c = hash(i + vec2(0.0, 1.0));
+          float d = hash(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+        }
+
+        float fbm(vec2 p) {
+          float s = 0.0;
+          float a = 0.5;
+          mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+          for (int i = 0; i < 4; i++) {
+            s += a * noise(p);
+            p = rot * p * 2.02;
+            a *= 0.5;
+          }
+          return s;
+        }
+
+        /* 云面高度：低频软包 + 高频絮状，再叠一次域扭曲让云有“翻卷”感 */
+        float hgt(vec2 p) {
+          vec2 q = vec2(fbm(p * 0.02), fbm(p * 0.02 + 7.3));
+          float base = fbm(p * 0.010 + q * 1.2);
+          float fine = fbm(p * 0.16 + q * 0.5);
+          return base * 0.78 + fine * 0.22;
+        }
+
+        void main() {
+          vec2 p = vWorld.xz;
+          float h = hgt(p);
+          float e = 0.8;
+          float hx = hgt(p + vec2(e, 0.0));
+          float hz = hgt(p + vec2(0.0, e));
+          vec3 n = normalize(vec3(-(hx - h) / e * 5.0, 1.0, -(hz - h) / e * 5.0));
+
+          vec3 L = normalize(uSun);
+          float diff = clamp(dot(n, L), 0.0, 1.0);
+          float sky = clamp(n.y, 0.0, 1.0);
+          float ao = mix(0.42, 1.0, smoothstep(0.30, 0.75, h));
+
+          vec3 shadow = vec3(0.30, 0.31, 0.37);
+          vec3 lit = vec3(1.00, 0.95, 0.86);
+          vec3 col = mix(shadow, lit, pow(diff, 1.15) * 0.72 + sky * 0.28);
+          col *= ao;
+          // 云缝里的暖色 + 背光面偏冷
+          col += vec3(0.14, 0.09, 0.04) * smoothstep(0.42, 0.06, h);
+          col = mix(col, vec3(0.52, 0.50, 0.52), smoothstep(0.45, 0.22, h) * 0.30);
+
+          float dist = length(vWorld - cameraPosition);
+          float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+          col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
     });
 
     this.terrain = new THREE.Mesh(geo, mat);
@@ -514,10 +572,7 @@ export class SurfaceScene {
 
     this.sky.position.copy(this.camera.position);
 
-    // 云海缓慢流动
-    const tex = this.terrain.material.map;
-    tex.offset.x = (this.t * 0.0016) % 1;
-    tex.offset.y = (this.t * 0.0009) % 1;
+    // 云面细节由着色器逐像素生成，不需要滚动贴图
 
     // 风：冰晶粒子整体横移
     const p = this.particles.geometry.attributes.position;
