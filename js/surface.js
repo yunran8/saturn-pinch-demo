@@ -172,6 +172,36 @@ function makeDotTexture() {
   return tex;
 }
 
+
+// 卫星：天空里的一枚小圆盘（真实视直径只有零点几度，这里略放大以便点击）
+function makeMoonTexture() {
+  const S = 128;
+  const cv = document.createElement('canvas');
+  cv.width = S;
+  cv.height = S;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(255, 250, 238, 1)');
+  g.addColorStop(0.5, 'rgba(252, 242, 220, 0.98)');
+  g.addColorStop(0.62, 'rgba(236, 220, 190, 0.7)');
+  g.addColorStop(0.72, 'rgba(210, 188, 158, 0.18)');
+  g.addColorStop(1, 'rgba(190, 168, 140, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/* 卫星在天空里的位置：都在赤道面附近，所以排在光环带那一带。
+   真实视直径很小（土卫六约 0.25°），这里放大约 3 倍才点得中。 */
+const MOON_SKY = {
+  titan: { pos: new THREE.Vector3(40, 432, -1500), size: 38 },
+  enceladus: { pos: new THREE.Vector3(-430, 402, -1500), size: 28 },
+  mimas: { pos: new THREE.Vector3(-230, 382, -1500), size: 24 },
+  iapetus: { pos: new THREE.Vector3(300, 468, -1500), size: 26 },
+};
+
 /* ---------------- 场景 ---------------- */
 
 export class SurfaceScene {
@@ -199,14 +229,18 @@ export class SurfaceScene {
     this.anchorPoints = {
       ring: new THREE.Vector3(0, 196, RING_Z),
       wind: new THREE.Vector3(-300, 62, -430),
-      temp: new THREE.Vector3(330, 300, -1050),
+      temp: new THREE.Vector3(470, 320, -1050),
       air: new THREE.Vector3(30, 430, -900),
     };
+    for (const [id, m] of Object.entries(MOON_SKY)) {
+      this.anchorPoints['moon:' + id] = m.pos;
+    }
 
     this._buildSky();
     this._buildLights();
     this._buildTerrain();
     this._buildRingBand();
+    this._buildSkyMoons();
     this._buildClouds();
     this._buildBillows();
     this._buildParticles();
@@ -339,6 +373,30 @@ export class SurfaceScene {
     this.scene.add(this.ringGlow);
   }
 
+
+  _buildSkyMoons() {
+    const tex = makeMoonTexture();
+    this.moonSprites = {};
+    for (const [id, m] of Object.entries(MOON_SKY)) {
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: tex,
+          color: 0xfff2dc,
+          transparent: true,
+          depthWrite: false,
+          depthTest: false,
+          blending: THREE.AdditiveBlending,
+          opacity: 0.95,
+          fog: false,
+        })
+      );
+      sprite.position.copy(m.pos);
+      sprite.scale.set(m.size, m.size, 1);
+      sprite.renderOrder = 3;
+      this.scene.add(sprite);
+      this.moonSprites[id] = sprite;
+    }
+  }
   _buildClouds() {
     const tex = makeSoftCloudTexture();
     this.clouds = [];
@@ -431,6 +489,12 @@ export class SurfaceScene {
   look(nx, ny) {
     this.targetYaw = (0.5 - nx) * 1.15;
     this.targetPitch = (0.5 - ny) * 0.5;
+  }
+
+  /** 悬停在卫星上时冻结环视，避免目标从准星下滑走 */
+  holdLook() {
+    this.targetYaw = this.yaw;
+    this.targetPitch = this.pitch;
   }
 
   /* ---------- 每帧 ---------- */

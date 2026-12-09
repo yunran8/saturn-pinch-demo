@@ -62,7 +62,7 @@ const els = {
   surfaceCanvas: $('surface'),
   marks: $('marks'),
   flash: $('flash'),
-  moons: $('moons'),
+  skyMoons: $('sky-moons'),
   dossier: $('dossier'),
   dossierEn: $('dossierEn'),
   dossierName: $('dossierName'),
@@ -200,7 +200,7 @@ function syncCard(level) {
 
 const cardPlanet = getPlanet(CARD_PLANET);
 if (cardPlanet) buildCard(cardPlanet);
-if (cardPlanet) buildMoons(cardPlanet);
+if (cardPlanet) buildSkyMoons(cardPlanet);
 
 /* ---------------- 云顶场景 + 知识标注 ---------------- */
 
@@ -238,6 +238,7 @@ function buildMarks(marks) {
    space 和 top 之间用 canvas 淡入淡出；其余共用一张画布，
    中间用一次闪白遮住硬切。 */
 let viewMode = 'space';
+let hoverMoon = null; // 鼠标悬停在哪颗卫星上（悬停时冻结环视）
 let viewSwitching = false;
 
 const titanMoon = cardPlanet?.moons?.find((m) => m.hasSurface) ?? null;
@@ -271,36 +272,67 @@ function applyView(next) {
 
 /* ---------------- 卫星入口 + 资料卡 ---------------- */
 
-function buildMoons(planet) {
+function buildSkyMoons(planet) {
   if (!planet?.moons) return;
-  els.moons.replaceChildren(
+  els.skyMoons.replaceChildren(
     ...planet.moons.map((m) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'moon' + (m.hasSurface ? ' titan' : '');
-      btn.dataset.id = m.id;
+      const el = document.createElement('div');
+      el.className = 'sky-moon hide';
+      el.dataset.id = m.id;
 
-      const icon = document.createElement('span');
-      icon.className = 'm-icon';
       const name = document.createElement('span');
+      name.className = 'sm-name';
       name.textContent = m.name;
-      btn.append(icon, name);
+      el.append(name);
 
       if (m.hasSurface) {
         const tag = document.createElement('span');
-        tag.className = 'm-tag';
+        tag.className = 'sm-tag';
         tag.textContent = '地表';
-        btn.append(tag);
+        el.append(tag);
       }
 
-      btn.addEventListener('click', (e) => {
+      el.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (m.hasSurface) switchView('titan');
-        else openDossier(m);
+        openMoon(m);
       });
-      return btn;
+      el.addEventListener('mouseenter', () => {
+        hoverMoon = m.id;
+      });
+      el.addEventListener('mouseleave', () => {
+        if (hoverMoon === m.id) hoverMoon = null;
+      });
+      return el;
     })
   );
+}
+
+/* 名字贴在 3D 卫星圆盘旁边；准星靠近时亮起来 */
+function updateSkyMoons(px, py) {
+  for (const el of els.skyMoons.children) {
+    const p = surface.project('moon:' + el.dataset.id);
+    if (!p.visible) {
+      el.classList.add('hide');
+      continue;
+    }
+    el.classList.remove('hide');
+    const near = Math.hypot(p.x - px, p.y - py) < 58;
+    el.classList.toggle('near', near || hoverMoon === el.dataset.id);
+    el.style.transform = `translate3d(${p.x + 22}px, ${p.y.toFixed(1)}px, 0) translateY(-50%)`;
+  }
+}
+
+function moonAt(px, py) {
+  for (const m of cardPlanet?.moons ?? []) {
+    const p = surface.project('moon:' + m.id);
+    if (p.visible && Math.hypot(p.x - px, p.y - py) < 46) return m;
+  }
+  return null;
+}
+
+function openMoon(m) {
+  if (m.hasSurface) switchView('titan');
+  else openDossier(m);
 }
 
 function openDossier(m) {
@@ -452,11 +484,21 @@ window.addEventListener('pointerdown', (e) => {
   if (e.target.closest('button')) return;
   // 资料卡上的点击不触发层级跳转
   if (e.target.closest('#dossier')) return;
+  if (e.target.closest('.sky-moon')) return;
 
   // 土卫六地表：任意点击 = 返回云顶
   if (viewMode === 'titan') {
     switchView('top');
     return;
+  }
+
+  // 云顶：先看是不是点在天上的某颗卫星上
+  if (viewMode === 'top') {
+    const m = moonAt(e.clientX, e.clientY);
+    if (m) {
+      openMoon(m);
+      return;
+    }
   }
 
   const now = performance.now();
@@ -746,9 +788,11 @@ function tick(now) {
   scene.update(dt);
 
   if (viewMode === 'top') {
-    surface.look(cur.x, cur.y);
+    if (hoverMoon) surface.holdLook();
+    else surface.look(cur.x, cur.y);
     surface.update(dt);
     updateMarks(surface);
+    updateSkyMoons(px, py);
   } else if (viewMode === 'below') {
     below.look(cur.x, cur.y);
     below.update(dt);

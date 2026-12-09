@@ -426,55 +426,53 @@ html.no-anim *::after {
   animation-delay: 0s !important;
 }
 
-/* ---------- 云顶里的卫星入口 ---------- */
-.moons {
+/* ---------- 天空里的卫星 ---------- */
+.sky-moons {
   position: fixed;
-  right: clamp(18px, 3vw, 40px);
-  top: 21%;
+  inset: 0;
   z-index: 23;
+  pointer-events: none;
   display: none;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
 }
-body.top .moons { display: flex; }
+body.top .sky-moons { display: block; }
 
-.moon {
+.sky-moon {
+  position: absolute;
+  left: 0;
+  top: 0;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 13px 7px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(240, 201, 135, 0.22);
-  background: rgba(10, 14, 24, 0.55);
-  backdrop-filter: blur(10px);
-  color: var(--ink);
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  cursor: pointer;
+  gap: 6px;
+  padding: 4px 8px;
+  white-space: nowrap;
+  opacity: 0.55;
+  transition: opacity 0.2s ease;
+  will-change: transform;
   pointer-events: auto;
-  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+  cursor: pointer;
 }
-.moon:hover {
-  border-color: var(--gold);
-  background: rgba(24, 30, 44, 0.72);
-  transform: translateX(-3px);
+.sky-moon.hide { display: none; }
+.sky-moon.near { opacity: 1; }
+
+.sm-name {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--ink-dim);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85);
 }
-.m-icon {
-  width: 15px; height: 15px; border-radius: 50%;
-  background: radial-gradient(circle at 34% 32%, #f6e9cb, #9c8659 55%, #4a3d26);
-  box-shadow: inset -2px -2px 4px rgba(0, 0, 0, 0.55), 0 0 10px rgba(240, 201, 135, 0.25);
-}
-.moon.titan .m-icon { background: radial-gradient(circle at 34% 32%, #ffcf94, #b06a2c 60%, #4a2a10); }
-.m-tag {
-  margin-left: 2px;
+.sky-moon.near .sm-name { color: var(--gold); }
+
+.sm-tag {
   padding: 1px 6px;
   border-radius: 999px;
+  border: 1px solid var(--gold-dim);
   font-size: 9px;
   letter-spacing: 0.14em;
   color: var(--gold);
-  border: 1px solid var(--gold-dim);
+  opacity: 0;
+  transition: opacity 0.2s ease;
 }
+.sky-moon.near .sm-tag { opacity: 1; }
 
 /* ---------- 卫星资料卡 ---------- */
 .dossier {
