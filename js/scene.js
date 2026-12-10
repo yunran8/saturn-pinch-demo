@@ -449,7 +449,10 @@ export class SpaceScene {
     /* 银河带法线：天球上一个倾斜的大圆，星星向它聚集 */
     const galN = new THREE.Vector3(0.34, 0.86, -0.38).normalize();
 
-    const N = 3200;
+    /* 真实星空的观感来自"层次"，不是数量：
+       绝大多数是几乎看不见的暗星，少数明显，极少数特别亮（带光晕）。
+       所以这里按 80/16/4 的比例分三档，而不是一个均匀的随机分布。 */
+    const N = 1500;
     const pos = new Float32Array(N * 3);
     const col = new Float32Array(N * 3);
     const size = new Float32Array(N);
@@ -462,8 +465,8 @@ export class SpaceScene {
       const s = Math.sqrt(1 - u * u);
       tmp.set(s * Math.cos(phi), u, s * Math.sin(phi));
 
-      // 两成星星往银道面收，星带才看得出来
-      if (i % 10 < 2) {
+      // 三成星星往银道面收，星带才看得出来
+      if (i % 10 < 3) {
         const d = tmp.dot(galN);
         tmp.addScaledVector(galN, -d * (1 - Math.random() * 0.35)).normalize();
       }
@@ -473,26 +476,40 @@ export class SpaceScene {
       pos[i * 3 + 1] = tmp.y * r;
       pos[i * 3 + 2] = tmp.z * r;
 
-      // 色温：偏蓝的白 / 白 / 偏黄 / 偏橙（权重递减）
+      // 色温：偏蓝的白 / 白 / 偏黄 / 偏橙
       const t = Math.random();
       let cr;
       let cg;
       let cb;
       if (t < 0.22) {
-        cr = 0.74; cg = 0.84; cb = 1.0; // 蓝白（热星）
+        cr = 0.74; cg = 0.84; cb = 1.0;
       } else if (t < 0.72) {
-        cr = 1.0; cg = 0.98; cb = 0.94; // 白
+        cr = 1.0; cg = 0.98; cb = 0.94;
       } else if (t < 0.92) {
-        cr = 1.0; cg = 0.9; cb = 0.72; // 黄
+        cr = 1.0; cg = 0.9; cb = 0.72;
       } else {
-        cr = 1.0; cg = 0.76; cb = 0.56; // 橙（冷星）
+        cr = 1.0; cg = 0.76; cb = 0.56;
       }
-      const b = 0.4 + Math.pow(Math.random(), 2.4) * 0.8;
+
+      // 三档：暗星（大多数）、普通星、亮星
+      const tier = Math.random();
+      let b;
+      let sz;
+      if (tier < 0.80) {
+        b = 0.10 + Math.random() * 0.18;
+        sz = 0.55 + Math.random() * 0.35;
+      } else if (tier < 0.96) {
+        b = 0.32 + Math.random() * 0.3;
+        sz = 1.0 + Math.random() * 0.7;
+      } else {
+        b = 0.9 + Math.random() * 0.5;
+        sz = 2.0 + Math.random() * 1.4;
+      }
+
       col[i * 3] = cr * b;
       col[i * 3 + 1] = cg * b;
       col[i * 3 + 2] = cb * b;
-
-      size[i] = 0.9 + Math.pow(Math.random(), 3.4) * 2.4;
+      size[i] = sz;
     }
 
     const geo = new THREE.BufferGeometry();
@@ -509,9 +526,11 @@ export class SpaceScene {
       vertexShader: /* glsl */ `
         attribute float aSize;
         varying vec3 vCol;
+        varying float vSize;
         uniform float uTime;
         void main() {
           vCol = color;
+          vSize = aSize;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           // 每颗星自己的大小 + 轻微闪烁
@@ -527,8 +546,10 @@ export class SpaceScene {
           vec2 d = gl_PointCoord - 0.5;
           float r = length(d);
           if (r > 0.5) discard;
-          float a = smoothstep(0.5, 0.08, r);
-          gl_FragColor = vec4(vCol, a * uOpacity);
+          // 核心 + 亮星的一圈柔光（vSize 在顶点里传进来）
+          float core = smoothstep(0.5, 0.12, r);
+          float halo = smoothstep(0.5, 0.0, r) * 0.35 * step(1.9, vSize);
+          gl_FragColor = vec4(vCol, (core + halo) * uOpacity);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -604,7 +625,7 @@ export class SpaceScene {
           vec2 cell = floor(sp);
           vec2 f = fract(sp) - 0.5;
           float rnd = hash21(cell);
-          float pick = step(1.0 - dens * 0.16, rnd);
+          float pick = step(1.0 - dens * 0.10, rnd);
           float dotSize = smoothstep(0.34, 0.0, length(f));
           float bright = 0.45 + 0.55 * hash21(cell + 19.7);
           vec3 tint = mix(vec3(0.80, 0.86, 1.0), vec3(1.0, 0.92, 0.80), hash21(cell + 7.3));
@@ -612,7 +633,7 @@ export class SpaceScene {
           vec3 col = tint * pick * dotSize * bright * 1.6;
 
           // 真实银河还有一层未分解的暗光（很淡，别做成云）
-          col += vec3(0.55, 0.62, 0.85) * dens * 0.045;
+          col += vec3(0.55, 0.62, 0.85) * dens * 0.06;
           col += vec3(0.85, 0.76, 0.62) * band * cl * 0.02;
 
           gl_FragColor = vec4(col, 1.0);
