@@ -36,6 +36,7 @@ const els = {
   titleEn: $('viewEn'),
   hintbar: $('hintbar'),
   hint: $('hint'),
+  deeper: $('deeper'),
   panel: $('panel'),
   cam: $('cam'),
   skel: $('skel'),
@@ -472,6 +473,52 @@ function applyView(next) {
   }
 }
 
+/** 每一层的中文名（"往下"按钮和标题共用） */
+const LAYER_LABEL = { top: '云顶', below: '云下', under: '云下', ground: '地表' };
+
+/**
+ * 画"往下"的入口：当前层如果还有更深的一层，就给一颗贴在星球下方（或画面底部）的按钮。
+ * 这是用户最直接要的东西——近景层里不再只有"退回太阳系"。
+ */
+function updateDeeper() {
+  const el = els.deeper;
+  if (!el) return;
+  const chain = viewChain(activePlanet?.id);
+  const cur = chain.indexOf(viewMode);
+  const next = cur >= 0 ? chain[cur + 1] : null;
+  const dead =
+    !next ||
+    viewMode === 'space' ||
+    viewMode === 'titan' ||
+    viewSwitching ||
+    (viewMode === 'ground' && groundPinned);
+  if (dead) {
+    el.hidden = true;
+    return;
+  }
+
+  const label = LAYER_LABEL[next] ?? '下一层';
+  if (el.dataset.label !== label) {
+    el.dataset.label = label;
+    el.innerHTML = '往下 · ' + label + '<span class="ch">↓</span>';
+  }
+  el.hidden = false;
+
+  let x = view.w / 2;
+  let y = view.h - 122;
+  if (viewMode === 'closeup' || viewMode === 'planet') {
+    const sc = viewMode === 'closeup' ? surface : closeupScene;
+    const p = sc && sc.hitTest ? sc.hitTest(-9999, -9999) : null;
+    if (p && Number.isFinite(p.cx) && p.reach > 0) {
+      // 贴在星球盘面下方；星球太大（占满屏）时就落到画面底部
+      const yy = p.cy + p.reach + 42;
+      x = Math.min(Math.max(p.cx, 120), view.w - 120);
+      y = Math.min(yy, view.h - 122);
+    }
+  }
+  el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, 0)`;
+}
+
 /** 当前该用哪个场景做投影（卫星位置 / 标注） */
 function activeScene() {
   const id = activePlanet?.id;
@@ -751,15 +798,30 @@ function gestureAction(pose) {
     return;
   }
 
-  // 行星近景：和土卫六地表同一套闸门——
-  // 先捏合解锁，再五指聚拢保持（准星上有百分比），才退回太阳系。
+  /* 行星近景：和土星近景一样——准星压在星球上捏合 = 继续往下；
+     压在空处捏合 = 解锁（之后聚拢保持才退回太阳系）。 */
   if (viewMode === 'planet') {
     const now = performance.now();
     if (calibrating || !tracker.calib) return;
     if (now < cmdLockUntil) return;
     if (armed && now - armedAt > ARM_MS) armed = false;
+    const px = cur.x * view.w;
+    const py = cur.y * view.h;
+    const onPlanet = !!closeupScene?.hitTest(px, py).hit;
 
     if (pose === 'pinch') {
+      if (onPlanet) {
+        const chain = viewChain(activePlanet?.id);
+        const nextName = LAYER_LABEL[chain[2]] ?? '下一层';
+        if (doOpen()) {
+          cmdLockUntil = now + 700;
+          armed = false;
+          toast('进入' + (activePlanet?.name ?? '行星') + ' · ' + nextName, 1400);
+        } else {
+          toast('已经是最后一层了', 1400);
+        }
+        return;
+      }
       armed = true;
       armedAt = now;
       cmdLockUntil = now + 400;
@@ -879,7 +941,13 @@ window.addEventListener('pointerdown', (e) => {
     return;
   }
   if (viewMode === 'planet') {
-    scene.goTo(0);
+    if (closeupScene && closeupScene.hitTest(e.clientX, e.clientY).hit) {
+      doOpen();
+    } else {
+      const chain = viewChain(activePlanet?.id);
+      const nextName = LAYER_LABEL[chain[2]] ?? '下一层';
+      toast('点星球 = 进入' + nextName + '　｜　右键 / Esc = 退回太阳系', 1900);
+    }
     return;
   }
   // 云下 / 行星地表：点空白 = 退回（和近景的"点星球才进去"区分开）
@@ -928,6 +996,15 @@ window.addEventListener('pointerdown', (e) => {
     else done = doBack();
   }
   if (done) cmdLockUntil = now + 500;
+});
+
+els.deeper?.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const lv = scene.settledLevel;
+  if (lv < 1) return;
+  doOpen();
+  cmdLockUntil = performance.now() + 600;
 });
 
 window.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -1286,6 +1363,7 @@ function tick(now) {
 
   const lv = scene.settledLevel;
   syncCard(lv);
+  updateDeeper();
 
   // 准星
   const reticleOn = mode !== 'none';
@@ -1348,10 +1426,14 @@ function tick(now) {
 
   // 提示
   if (viewMode === 'planet') {
+    // 近景层的提示必须点名"进入哪一层"，不然用户找不到往下的入口
+    const nextName = LAYER_LABEL[viewChain(activePlanet?.id)[2]] ?? '下一层';
     setHint(
       mode === 'hand'
-        ? '移动手掌 = 环视　｜　捏合解锁 → 五指聚拢保持 = 退回太阳系'
-        : '移动准星 = 环视　｜　点击 / 右键 / Esc = 退回太阳系'
+        ? armed
+          ? '捏合 / 张开 = 进入' + nextName + '　｜　五指聚拢保持 = 退回太阳系'
+          : '准星压在星球上捏合 = 进入' + nextName
+        : '点星球 = 进入' + nextName + '　｜　点卫星名 = 查看　｜　右键 / Esc = 退回'
     );
   } else if (viewMode === 'titan') {
     setHint(
@@ -1372,7 +1454,10 @@ function tick(now) {
       );
     else if (viewMode === 'ground' && groundPinned)
       setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 返回' : '先捏合一下 → 解锁返回');
-    else if (lv === 1) setHint(armed ? '张开 / 点星球 = 继续往下　｜　聚拢保持 = 退回' : '捏一下解锁，再张开 = 往下');
+    else if (lv === 1) {
+      const nextName = LAYER_LABEL[viewChain(activePlanet?.id)[2]] ?? '下一层';
+      setHint(armed ? '张开 / 点星球 = 进入' + nextName + '　｜　聚拢保持 = 退回' : '准星压在星球上捏合 = 进入' + nextName);
+    }
     else if (lv < hMax) setHint(armed ? '张开 = 继续往下　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁');
     else setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁退回（移动手掌可环视）');
   } else {
@@ -1387,7 +1472,10 @@ function tick(now) {
             : '这颗还没做'
       );
     else if (viewMode === 'ground' && groundPinned) setHint('移动准星 = 环视　｜　点击 / 右键 / Esc = 返回');
-    else if (lv === 1) setHint('点星球 = 进入　｜　点卫星名 = 查看卫星　｜　右键 / Esc = 退回');
+    else if (lv === 1) {
+      const nextName = LAYER_LABEL[viewChain(activePlanet?.id)[2]] ?? '下一层';
+      setHint('点星球 = 进入' + nextName + '　｜　点卫星名 = 查看卫星　｜　右键 / Esc = 退回');
+    }
     else if (lv < hMax) setHint('点空白 = 继续往下　｜　右键 / Esc = 退回');
     else setHint('移动准星 = 环视　｜　点击 / 右键 / Esc = 退回');
   }

@@ -548,6 +548,38 @@ body.surface:not(.top):not(.below):not(.titan) .marks { opacity: 0; }
 }
 .back-btn:hover { color: var(--ink); border-color: var(--gold-dim); }
 
+/* 往下钻的入口：贴着星球下方（或画面底部）的一枚胶囊按钮 */
+.deeper {
+  position: fixed;
+  left: 0; top: 0;
+  z-index: 33;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 16px 9px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 201, 135, 0.5);
+  background: rgba(24, 20, 12, 0.62);
+  backdrop-filter: blur(10px);
+  color: var(--gold);
+  font-size: 12.5px; letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background .2s ease, border-color .2s ease, color .2s ease;
+  animation: deeperPulse 2.6s ease-in-out infinite;
+}
+.deeper[hidden] { display: none; }
+.deeper:hover { background: rgba(240, 201, 135, 0.16); border-color: var(--gold); }
+.deeper .ch {
+  font-size: 12px; opacity: .85;
+  animation: deeperBob 1.8s ease-in-out infinite;
+}
+@keyframes deeperPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(240, 201, 135, 0); }
+  50% { box-shadow: 0 0 0 6px rgba(240, 201, 135, 0.07); }
+}
+@keyframes deeperBob {
+  0%, 100% { transform: translateY(-1px); }
+  50% { transform: translateY(2px); }
+}
+
 /* ---------- 底部提示 ---------- */
 #hintbar {
   position: fixed; left: 50%; bottom: clamp(22px, 5vh, 52px);
