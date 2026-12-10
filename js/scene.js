@@ -505,10 +505,91 @@ export class SpaceScene {
     this.scene.add(this.milkyWay);
   }
   _buildSun() {
-    this.sun = new THREE.Mesh(
-      new THREE.SphereGeometry(1.0, 48, 48),
-      new THREE.MeshBasicMaterial({ color: 0xfff2cc, transparent: true, opacity: 1 })
-    );
+    /* 太阳表面：米粒组织（对流胞）+ 黑子 + 临边变暗 + 缓慢翻涌。
+       注意：太阳没有"火"，亮的是被电离的等离子体；但米粒组织和黑子在
+       望远镜里确实是这个观感（DKIST 的高分辨率影像）。 */
+    const sunMat = new THREE.ShaderMaterial({
+      transparent: true,
+      uniforms: {
+        uTime: { value: 0 },
+        uFade: { value: 1 },
+        uCore: { value: new THREE.Color('#fff6dd') },
+        uMid: { value: new THREE.Color('#ffc861') },
+        uEdge: { value: new THREE.Color('#ff8b32') },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vLocal;
+        varying vec3 vNormalW;
+        varying vec3 vPosW;
+        void main() {
+          vLocal = normalize(position);
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vPosW = wp.xyz;
+          vNormalW = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying vec3 vLocal;
+        varying vec3 vNormalW;
+        varying vec3 vPosW;
+        uniform float uTime, uFade;
+        uniform vec3 uCore, uMid, uEdge;
+
+        float h31(vec3 p) {
+          p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+        float n3(vec3 x) {
+          vec3 i = floor(x), f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(h31(i), h31(i + vec3(1,0,0)), f.x),
+                mix(h31(i + vec3(0,1,0)), h31(i + vec3(1,1,0)), f.x), f.y),
+            mix(mix(h31(i + vec3(0,0,1)), h31(i + vec3(1,0,1)), f.x),
+                mix(h31(i + vec3(0,1,1)), h31(i + vec3(1,1,1)), f.x), f.y), f.z);
+        }
+        float fbm3(vec3 p) {
+          float s = 0.0, a = 0.5;
+          for (int i = 0; i < 5; i++) { s += a * n3(p); p *= 2.03; a *= 0.5; }
+          return s;
+        }
+
+        void main() {
+          vec3 n = normalize(vNormalW);
+          vec3 V = normalize(cameraPosition - vPosW);
+          float mu = clamp(dot(n, V), 0.0, 1.0);
+
+          // 米粒组织：两层不同尺度的对流胞，慢慢翻涌
+          vec3 p = vLocal * 7.0 + vec3(uTime * 0.03, uTime * 0.02, -uTime * 0.025);
+          float gran = fbm3(p);
+          float gran2 = fbm3(p * 2.7 + 5.1);
+          float cells = pow(clamp(gran * 0.7 + gran2 * 0.45, 0.0, 1.0), 1.5);
+
+          // 黑子：低频噪声里偶尔出现的一块暗区
+          float spotNoise = fbm3(vLocal * 2.1 + 3.4);
+          float spot = smoothstep(0.62, 0.74, spotNoise);
+
+          // 颜色：中心白热 → 中层金黄 → 边缘橙红
+          vec3 col = mix(uMid, uCore, smoothstep(0.15, 0.9, cells));
+          col = mix(col, uEdge, pow(1.0 - mu, 1.7) * 1.0);
+          col *= 0.82 + 0.55 * cells;
+          col *= 1.0 - spot * 0.75;
+
+          // 临边变暗（太阳真实存在，而且很明显）
+          col *= pow(mu, 0.42);
+
+          gl_FragColor = vec4(col * 2.7, uFade);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+
+    this.sunMat = sunMat;
+    this.sun = new THREE.Mesh(new THREE.SphereGeometry(1.0, 72, 56), sunMat);
     this.scene.add(this.sun);
 
     this.sunGlow = new THREE.Sprite(
@@ -813,7 +894,10 @@ export class SpaceScene {
     for (const h of this.planetHalos) h.opacity = (0.1 + 0.16 * this.scaleMixEased) * planetFade;
     // 太阳在示意尺度下离土星太近，凑近看会变成一堵墙，所以整段淡出
     const sunFade = Math.max(0, 1 - dim * 1.15);
-    this.sun.material.opacity = sunFade;
+    if (this.sunMat) {
+      this.sunMat.uniforms.uFade.value = sunFade;
+      this.sunMat.uniforms.uTime.value = tNow;
+    }
     this.sunGlow.material.opacity =
       0.9 * Math.max(0, 1 - dim * 1.1) * (0.94 + 0.06 * Math.sin(tNow * 1.1));
     this.sun.visible = sunFade > 0.004;
