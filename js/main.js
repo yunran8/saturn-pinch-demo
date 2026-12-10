@@ -41,6 +41,7 @@ const els = {
   skel: $('skel'),
   camOff: $('camOff'),
   camTag: $('camTag'),
+  camStatus: $('camStatus'),
   gPose: $('gPose'),
   gMatch: $('gMatch'),
   fps: $('fps'),
@@ -104,6 +105,58 @@ const clouds = new CloudScene(surface.renderer, els.surfaceCanvas, surface);
 const below = new BelowScene(surface.renderer, els.surfaceCanvas);
 const titan = new TitanScene(surface.renderer, els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
+
+/* ---------------- 摄像头 / 模型 两段状态 ----------------
+   以前「摄像头未开启」要等 tracker.start() 全部完成才消失，而 start() 里还要下载
+   wasm(约 9 MB) + 手部模型(7.5 MB) 并初始化 GPU —— 线上首次可能十几秒，看起来像卡死。
+   现在拆成两段：摄像头一出画就换掉提示，模型加载期间显示秒数，慢了给明确建议。 */
+
+let modelTick = 0;
+let modelT0 = 0;
+
+function setCamStage(text, warn = false) {
+  if (!els.camStatus) return;
+  els.camStatus.hidden = !text;
+  els.camStatus.textContent = text || '';
+  els.camStatus.classList.toggle('warn', !!warn);
+}
+
+function startModelStatus() {
+  if (modelTick) return;
+  modelT0 = performance.now();
+  const upd = () => {
+    const s = Math.round((performance.now() - modelT0) / 1000);
+    if (s < 3) setCamStage('摄像头已开 · 正在加载识别模型…');
+    else if (s < 20) setCamStage(`摄像头已开 · 加载模型 ${s}s（首次约 16 MB）`);
+    else setCamStage(`加载较慢 ${s}s · 网络问题？可先切鼠标`, true);
+  };
+  upd();
+  modelTick = setInterval(upd, 500);
+}
+
+function stopModelStatus() {
+  clearInterval(modelTick);
+  modelTick = 0;
+  setCamStage('');
+}
+
+tracker.onState = (state) => {
+  if (state === 'camera') {
+    els.camOff.hidden = true;
+    els.camTag.textContent = 'CAM';
+    els.camTag.classList.add('live');
+    document.documentElement.dataset.cam = 'stream';
+    startModelStatus();
+  } else if (state === 'model') {
+    startModelStatus();
+  } else if (state === 'ready') {
+    stopModelStatus();
+    els.camOff.hidden = true;
+    els.camTag.textContent = 'LIVE';
+    els.camTag.classList.add('live');
+    document.documentElement.dataset.cam = 'ready';
+  }
+};
 
 /* 行星近景：开场就建好（着色器在这里一次性编译、贴图 Worker 提前起好），
    这样点行星时不会因为"首次创建 + 编译着色器 + 合成贴图"卡一下。
@@ -1188,13 +1241,36 @@ els.recalibBtn.addEventListener('click', () => runCalibration());
 
 async function startHand() {
   setMode('hand');
-  if (tracker.running) return true;
-  try {
-    await tracker.start();
-    els.camOff.hidden = true;
-    els.camTag.textContent = 'LIVE';
-    document.documentElement.dataset.cam = 'ready';
 
+  if (!tracker.running) {
+    tracker.prefetch();
+    try {
+      await tracker.start();
+    } catch (err) {
+      console.error(err);
+      tracker.cancel();          // 失败时把摄像头关掉，别让指示灯亮着
+      stopModelStatus();
+      els.camOff.hidden = false;
+      els.camTag.textContent = '—';
+      els.camTag.classList.remove('live');
+      document.documentElement.dataset.cam = 'error';
+      setMode('mouse');
+      toast(`摄像头/模型启动失败：${err?.message || err}　先用鼠标试试`, 4200);
+      showError(`[camera] ${err?.message || err}`);
+      return false;
+    }
+  }
+
+  // 走到这里模型已就绪（tracker.onState('ready') 已经把界面切到 LIVE）
+  els.camOff.hidden = true;
+  els.camTag.textContent = 'LIVE';
+  els.camTag.classList.add('live');
+  stopModelStatus();
+
+  // 等待期间用户已经切回鼠标：模型留着，等他再切回手势模式时再校准
+  if (mode !== 'hand') return true;
+
+  if (!tracker.calib) {
     const saved = loadCalibration();
     if (saved) {
       tracker.setCalibration(saved);
@@ -1202,15 +1278,8 @@ async function startHand() {
     } else {
       await runCalibration();
     }
-    return true;
-  } catch (err) {
-    console.error(err);
-    setMode('mouse');
-    toast(`摄像头启动失败：${err?.message || err}　先用鼠标试试`, 4200);
-    showError(`[camera] ${err?.message || err}`);
-    document.documentElement.dataset.cam = 'error';
-    return false;
   }
+  return true;
 }
 
 els.startCam.addEventListener('click', async () => {
@@ -1613,3 +1682,12 @@ requestAnimationFrame(tick);
     setTimeout(() => switchView('titan'), 1600);
   }
 }
+
+// 开场读文案这几秒，先把手部模型预取进浏览器缓存（省掉首次点击时的一大段等待）
+window.setTimeout(() => {
+  try {
+    const conn = navigator.connection;
+    if (conn && /(^|-)2g$/.test(conn.effectiveType || '')) return;
+    if (!els.intro.classList.contains('gone')) tracker.prefetch();
+  } catch (e) { /* 忽略 */ }
+}, 4000);

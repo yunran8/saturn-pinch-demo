@@ -826,3 +826,15 @@ button:disabled { opacity: .45; pointer-events: none; }
 
 /* 鼠标模式下没有摄像头，重新校准没有意义 */
 #panel.mouse #recalibBtn { display: none; }
+
+/* 摄像头已出画、但手部模型还在下载/初始化时的状态条（别让「摄像头未开启」误导人） */
+.cam-status {
+  position: absolute; left: 6px; right: 6px; bottom: 6px;
+  padding: 4px 8px; border-radius: 7px;
+  background: rgba(0, 0, 0, 0.55);
+  font-size: 10px; line-height: 1.4; letter-spacing: .02em;
+  color: var(--gold); text-align: center; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.cam-status.warn { color: #f0a8a8; }
+.cam-tag.live { color: #8fe6c0; border: 1px solid rgba(143, 230, 192, 0.35); }

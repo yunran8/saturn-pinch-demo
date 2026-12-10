@@ -180,6 +180,11 @@ export class HandTracker {
 
     this.onMove = null;
     this.onPose = null;
+    /* 阶段回调：'camera' 摄像头已出画 / 'model' 开始加载识别模型 / 'ready' 可以用了。
+       界面靠它把「摄像头未开启」在出画那一刻就换掉，而不是等模型加载完。 */
+    this.onState = null;
+    this._abort = false;
+    this._prefetched = false;
 
     this._capture = null; // 校准时收集特征
     this._smooth = null;  // 特征平滑状态
@@ -195,6 +200,7 @@ export class HandTracker {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error('当前浏览器不支持摄像头（需要 https 或 localhost）');
     }
+    this._abort = false;
 
     this.stream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
@@ -202,6 +208,8 @@ export class HandTracker {
     });
     this.video.srcObject = this.stream;
     await this.video.play();
+    // 到这一步摄像头已经出画了：界面不该再显示「摄像头未开启」
+    this._emitState('camera');
 
     const vw = this.video.videoWidth || 640;
     const vh = this.video.videoHeight || 480;
@@ -209,6 +217,8 @@ export class HandTracker {
     this.skel.height = Math.round((360 * vh) / vw);
 
     if (!this.landmarker) {
+      // 这里要下载 wasm（约 9 MB）+ 手部模型（7.5 MB），首次在线上可能要等十几秒
+      this._emitState('model');
       const fileset = await FilesetResolver.forVisionTasks(WASM_DIR);
       const options = {
         baseOptions: { modelAssetPath: MODEL_URL, delegate: 'GPU' },
@@ -225,10 +235,43 @@ export class HandTracker {
         options.baseOptions.delegate = 'CPU';
         this.landmarker = await HandLandmarker.createFromOptions(fileset, options);
       }
+      if (this._abort) {
+        // 用户在等待期间切走了：别把摄像头留着
+        this.landmarker?.close?.();
+        this.landmarker = null;
+        this.stop();
+        return;
+      }
     }
 
     this.running = true;
+    this._emitState('ready');
     requestAnimationFrame(this._onFrame);
+  }
+
+  _emitState(state) {
+    try {
+      this.onState?.(state);
+    } catch (e) {
+      /* 界面回调出错不影响摄像头 */
+    }
+  }
+
+  /** 提前把 7.5 MB 手部模型拉进浏览器缓存：第一次点「开启摄像头」时能少等一段 */
+  prefetch() {
+    if (this._prefetched) return;
+    this._prefetched = true;
+    try {
+      fetch(MODEL_URL, { cache: 'force-cache' }).catch(() => {});
+    } catch (e) {
+      /* 忽略：预取失败就退回正常加载 */
+    }
+  }
+
+  /** 放弃正在进行的启动（模型还在下载时切回鼠标）：停摄像头，后续即使模型加载完也不启用 */
+  cancel() {
+    this._abort = true;
+    this.stop();
   }
 
   stop() {
