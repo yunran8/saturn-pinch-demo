@@ -15,18 +15,19 @@ export const CONFIG = {
 };
 
 /* 太阳系布局：半径、大小、颜色都是示意值，不是真实比例。
-   土星放在第 6 条轨道（9.0），和 homePos 里的 9.0 对应。 */
+   土星放在第 6 条轨道（9.0），和 homePos 里的 9.0 对应。
+   tilt = 自转轴倾角（弧度），按真实值给：天王星几乎躺着转，金星是倒着转的。 */
 const ORBIT_RADII = [2.2, 3.1, 4.1, 5.2, 6.5, 9.0, 10.8, 12.6];
 const SATURN_ORBIT_INDEX = 5;
 
 const PLANETS = [
-  { key: 'mercury', r: 2.2, size: 0.12, color: '#8f877d', kind: 'rock', angle: 0.5, spin: 0.05 },
-  { key: 'venus', r: 3.1, size: 0.16, color: '#d7b98a', kind: 'venus', angle: 2.1, spin: 0.02 },
-  { key: 'earth', r: 4.1, size: 0.20, color: '#1e4f8f', kind: 'earth', angle: 3.6, spin: 0.12 },
-  { key: 'mars', r: 5.2, size: 0.15, color: '#a9502f', kind: 'mars', angle: 5.1, spin: 0.11 },
-  { key: 'jupiter', r: 6.5, size: 0.50, color: '#c9a06a', kind: 'bands', angle: 1.0, spin: 0.10 },
-  { key: 'uranus', r: 10.8, size: 0.30, color: '#9fd6d6', kind: 'ice', angle: 4.2, spin: 0.06 },
-  { key: 'neptune', r: 12.6, size: 0.29, color: '#3f63c4', kind: 'ice', angle: 0.9, spin: 0.06 },
+  { key: 'mercury', r: 2.2, size: 0.26, color: '#8f877d', kind: 'rock', angle: 0.5, spin: 0.05, tilt: 0.001 },
+  { key: 'venus', r: 3.1, size: 0.40, color: '#d7b98a', kind: 'venus', angle: 2.1, spin: 0.02, tilt: 3.09 },
+  { key: 'earth', r: 4.1, size: 0.42, color: '#1e4f8f', kind: 'earth', angle: 3.6, spin: 0.12, tilt: 0.41 },
+  { key: 'mars', r: 5.2, size: 0.32, color: '#a9502f', kind: 'mars', angle: 5.1, spin: 0.11, tilt: 0.44 },
+  { key: 'jupiter', r: 6.5, size: 0.92, color: '#c9a06a', kind: 'bands', angle: 1.0, spin: 0.10, tilt: 0.05 },
+  { key: 'uranus', r: 10.8, size: 0.58, color: '#9fd6d6', kind: 'ice', angle: 4.2, spin: 0.06, tilt: 1.71 },
+  { key: 'neptune', r: 12.6, size: 0.56, color: '#3f63c4', kind: 'ice', angle: 0.9, spin: 0.06, tilt: 0.49 },
 ];
 
 const DEG = Math.PI / 180;
@@ -210,92 +211,152 @@ function makeGlowTexture() {
   return tex;
 }
 
-// 各行星的程序化贴图（小尺寸够用：它们在屏幕上只有几十像素）
-function makePlanetTexture(kind, hex) {
-  const W = 256;
-  const H = 128;
+// 各行星的程序化贴图（512×256，够它们在屏幕上用）
+function makePlanetTexture(kind, hex, opts = {}) {
+  const W = 512;
+  const H = 256;
   const cv = document.createElement('canvas');
   cv.width = W;
   cv.height = H;
   const ctx = cv.getContext('2d');
-  const rnd = mulberry32(hex.length * 977 + kind.length * 131);
+  const rnd = mulberry32((opts.seed ?? 1) * 7919 + kind.length * 131 + hex.length);
+
+  const light = (a) => `rgba(255,250,240,${a})`;
+  const dark = (a) => `rgba(28,18,10,${a})`;
 
   ctx.fillStyle = hex;
   ctx.fillRect(0, 0, W, H);
 
   if (kind === 'bands') {
-    // 气态巨行星：横向条带 + 一个大红斑
+    // 气态巨行星：多频条带
+    const ph = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
     for (let y = 0; y < H; y++) {
-      const t = y / H;
-      const s = 0.5 + 0.5 * Math.sin(t * Math.PI * 18 + 1.3) * Math.sin(t * Math.PI * 5.1);
-      ctx.fillStyle = s > 0.5 ? `rgba(255,244,224,${(s - 0.5) * 0.22})` : `rgba(90,60,30,${(0.5 - s) * 0.28})`;
+      const v = y / H;
+      const s =
+        Math.sin(v * Math.PI * 2 * 9 + ph[0]) * 0.45 +
+        Math.sin(v * Math.PI * 2 * 23 + ph[1]) * 0.3 +
+        Math.sin(v * Math.PI * 2 * 41 + ph[2]) * 0.25;
+      ctx.fillStyle = s > 0 ? light(s * 0.2) : dark(-s * 0.24);
       ctx.fillRect(0, y, W, 1);
     }
-    ctx.fillStyle = 'rgba(190,90,60,0.75)';
-    ctx.beginPath();
-    ctx.ellipse(W * 0.62, H * 0.62, 14, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (kind === 'earth') {
-    // 蓝色海洋 + 绿色大陆 + 极冠
-    for (let i = 0; i < 16; i++) {
+    // 沿条带的湍流
+    for (let i = 0; i < 240; i++) {
+      const y = rnd() * H;
       const x = rnd() * W;
-      const y = H * 0.2 + rnd() * H * 0.6;
-      const rx = 10 + rnd() * 26;
-      const ry = 6 + rnd() * 16;
-      ctx.fillStyle = rnd() > 0.5 ? 'rgba(74,128,74,0.9)' : 'rgba(120,120,70,0.85)';
+      const w = 8 + rnd() * 44;
+      const h = 1.2 + rnd() * 2.4;
+      ctx.fillStyle = rnd() > 0.5 ? light(0.04 + rnd() * 0.06) : dark(0.04 + rnd() * 0.07);
+      ctx.beginPath();
+      ctx.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // 大红斑
+    const sx = W * 0.62;
+    const sy = H * 0.63;
+    const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, 34);
+    g.addColorStop(0, 'rgba(208,108,72,0.95)');
+    g.addColorStop(0.55, 'rgba(188,96,62,0.75)');
+    g.addColorStop(1, 'rgba(170,90,60,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, 32, 17, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // 白色卵形风暴
+    for (let i = 0; i < 7; i++) {
+      ctx.fillStyle = light(0.34);
+      ctx.beginPath();
+      ctx.ellipse(rnd() * W, H * (0.25 + rnd() * 0.5), 10 + rnd() * 16, 4 + rnd() * 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'ice') {
+    for (let y = 0; y < H; y++) {
+      const s = 0.5 + 0.5 * Math.sin((y / H) * Math.PI * 2 * 6 + 0.8);
+      ctx.fillStyle = `rgba(255,255,255,${s * 0.06})`;
+      ctx.fillRect(0, y, W, 1);
+    }
+    if (opts.spot) {
+      const g = ctx.createRadialGradient(W * 0.34, H * 0.6, 2, W * 0.34, H * 0.6, 34);
+      g.addColorStop(0, 'rgba(16,34,86,0.85)');
+      g.addColorStop(1, 'rgba(16,34,86,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(W * 0.34, H * 0.6, 30, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.beginPath();
+      ctx.ellipse(rnd() * W, rnd() * H, 14 + rnd() * 30, 2 + rnd() * 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'earth') {
+    for (let i = 0; i < 20; i++) {
+      const x = rnd() * W;
+      const y = H * 0.15 + rnd() * H * 0.7;
+      const rx = 14 + rnd() * 36;
+      const ry = 8 + rnd() * 22;
+      ctx.fillStyle = rnd() > 0.45 ? 'rgba(74,120,66,0.92)' : 'rgba(150,130,80,0.85)';
       ctx.beginPath();
       ctx.ellipse(x, y, rx, ry, rnd() * Math.PI, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillRect(0, 0, W, 6);
-    ctx.fillRect(0, H - 6, W, 6);
-    for (let i = 0; i < 10; i++) {
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.fillStyle = 'rgba(245,250,255,0.9)';
+    ctx.fillRect(0, 0, W, 10);
+    ctx.fillRect(0, H - 10, W, 10);
+    for (let i = 0; i < 30; i++) {
+      ctx.fillStyle = 'rgba(255,255,255,0.13)';
       ctx.beginPath();
-      ctx.ellipse(rnd() * W, rnd() * H, 18 + rnd() * 20, 3 + rnd() * 4, 0, 0, Math.PI * 2);
+      ctx.ellipse(rnd() * W, H * 0.1 + rnd() * H * 0.8, 12 + rnd() * 26, 3 + rnd() * 5, 0, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (kind === 'mars') {
-    for (let i = 0; i < 60; i++) {
-      ctx.fillStyle = rnd() > 0.5 ? 'rgba(80,30,15,0.35)' : 'rgba(220,140,90,0.25)';
+    for (let i = 0; i < 80; i++) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(90,40,20,0.28)' : 'rgba(220,150,100,0.18)';
       ctx.beginPath();
-      ctx.arc(rnd() * W, rnd() * H, 2 + rnd() * 10, 0, Math.PI * 2);
+      ctx.arc(rnd() * W, rnd() * H, 3 + rnd() * 14, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    ctx.fillRect(0, 0, W, 5);
-  } else if (kind === 'ice') {
-    // 冰巨星：很淡的条带
-    for (let y = 0; y < H; y++) {
-      const s = 0.5 + 0.5 * Math.sin((y / H) * Math.PI * 7 + 0.6);
-      ctx.fillStyle = `rgba(255,255,255,${s * 0.07})`;
-      ctx.fillRect(0, y, W, 1);
-    }
+    ctx.fillStyle = 'rgba(250,250,250,0.85)';
+    ctx.fillRect(0, 0, W, 8);
+    ctx.fillStyle = 'rgba(250,250,250,0.55)';
+    ctx.fillRect(0, H - 7, W, 7);
   } else if (kind === 'venus') {
-    // 浓云：柔和的横向漩涡
-    for (let i = 0; i < 26; i++) {
-      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,235,190,0.16)' : 'rgba(140,100,60,0.16)';
+    for (let i = 0; i < 70; i++) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,240,205,0.14)' : 'rgba(150,110,70,0.14)';
       ctx.beginPath();
-      ctx.ellipse(rnd() * W, rnd() * H, 20 + rnd() * 50, 2 + rnd() * 6, 0, 0, Math.PI * 2);
+      ctx.ellipse(rnd() * W, rnd() * H, 18 + rnd() * 60, 2 + rnd() * 6, 0, 0, Math.PI * 2);
       ctx.fill();
     }
   } else {
-    // 岩石：细碎斑点
-    for (let i = 0; i < 500; i++) {
-      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.12)';
+    // 岩石：细颗粒 + 撞击坑
+    for (let i = 0; i < 800; i++) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.10)';
       ctx.beginPath();
-      ctx.arc(rnd() * W, rnd() * H, 0.8 + rnd() * 3, 0, Math.PI * 2);
+      ctx.arc(rnd() * W, rnd() * H, 0.6 + rnd() * 2.2, 0, Math.PI * 2);
       ctx.fill();
+    }
+    for (let i = 0; i < 60; i++) {
+      const x = rnd() * W;
+      const y = rnd() * H;
+      const rr = 2 + rnd() * 11;
+      ctx.fillStyle = 'rgba(0,0,0,0.10)';
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(x, y, rr, 0, Math.PI * 2);
+      ctx.stroke();
     }
   }
 
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   tex.wrapS = THREE.RepeatWrapping;
   return tex;
 }
-
 /* ---------------- 场景 ---------------- */
 
 export class SpaceScene {
@@ -511,21 +572,43 @@ export class SpaceScene {
     this.planetsGroup = new THREE.Group();
     this.planets = [];
     this.planetMats = [];
+    this.planetHalos = [];
 
-    for (const def of PLANETS) {
+    PLANETS.forEach((def, i) => {
+      // 用 holder 承载轴倾角：里面的球只负责自转
+      const holder = new THREE.Group();
+      holder.rotation.z = def.tilt ?? 0;
+      holder.position.set(Math.sin(def.angle) * def.r, 0.35, Math.cos(def.angle) * def.r);
+
       const mat = new THREE.MeshStandardMaterial({
-        map: makePlanetTexture(def.kind, def.color),
+        map: makePlanetTexture(def.kind, def.color, { seed: i + 3, spot: def.key === 'neptune' }),
         roughness: 0.95,
         metalness: 0,
         transparent: true,
         opacity: 1,
       });
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(def.size, 48, 32), mat);
-      mesh.position.set(Math.sin(def.angle) * def.r, 0.35, Math.cos(def.angle) * def.r);
-      this.planetsGroup.add(mesh);
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(def.size, 64, 48), mat);
+      holder.add(mesh);
+
+      // 一圈很淡的大气光晕（土星同款做法），让行星边缘不至于生硬
+      const haloMat = new THREE.SpriteMaterial({
+        map: makeGlowTexture(),
+        color: def.color,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        opacity: 0.1,
+      });
+      const halo = new THREE.Sprite(haloMat);
+      halo.scale.setScalar(def.size * 3.4);
+      holder.add(halo);
+
+      this.planetsGroup.add(holder);
       this.planetMats.push(mat);
+      this.planetHalos.push(haloMat);
 
       this.planets.push({
+        holder,
         mesh,
         mat,
         r: def.r,
@@ -534,7 +617,7 @@ export class SpaceScene {
         speed: 0.006 * Math.pow(9.0 / def.r, 1.5),
         spin: def.spin,
       });
-    }
+    });
 
     this.scene.add(this.planetsGroup);
   }
@@ -604,7 +687,7 @@ export class SpaceScene {
 
       for (const pl of this.planets) {
         pl.angle += pl.speed * dt;
-        pl.mesh.position.set(Math.sin(pl.angle) * pl.r, 0.35, Math.cos(pl.angle) * pl.r);
+        pl.holder.position.set(Math.sin(pl.angle) * pl.r, 0.35, Math.cos(pl.angle) * pl.r);
         pl.mesh.rotation.y += dt * pl.spin;
       }
     } else {
@@ -652,6 +735,7 @@ export class SpaceScene {
     const planetFade = Math.max(0, 1 - dim * 2.4);
     this.planetsGroup.visible = planetFade > 0.01;
     for (const m of this.planetMats) m.opacity = planetFade;
+    for (const h of this.planetHalos) h.opacity = 0.1 * planetFade;
     // 太阳在示意尺度下离土星太近，凑近看会变成一堵墙，所以整段淡出
     const sunFade = Math.max(0, 1 - dim * 1.15);
     this.sun.material.opacity = sunFade;
