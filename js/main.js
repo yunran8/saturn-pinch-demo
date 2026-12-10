@@ -5,6 +5,7 @@ import { BelowScene } from './below.js';
 import { TitanScene } from './titan.js';
 import { HandTracker, buildCalibration } from './hand.js';
 import { getPlanet } from './planets.js';
+import { QualityController } from './quality.js';
 
 /* ============================================================
    交互层
@@ -38,6 +39,8 @@ const els = {
   gPose: $('gPose'),
   gMatch: $('gMatch'),
   fps: $('fps'),
+  quality: $('quality'),
+  qualityRow: $('qualityRow'),
   recalibBtn: $('recalibBtn'),
   modeBtn: $('modeBtn'),
   intro: $('intro'),
@@ -96,7 +99,36 @@ const clouds = new CloudScene(surface.renderer, els.surfaceCanvas, surface);
 const below = new BelowScene(surface.renderer, els.surfaceCanvas);
 const titan = new TitanScene(surface.renderer, els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
-window.__demo = { scene, surface, clouds, below, titan, tracker, runCalibration, gestureAction };
+
+/* ---------------- 画质自适应 ----------------
+   两个 renderer 由一份控制器统一调档：
+   帧率低于 45 连续两秒 → 降一档；低于 25 立刻降；高于 57 连续八秒才升回去。
+   面板上点「画质」那一行可以手动锁档（自动 → 高 → 中 → 低 → 自动）。 */
+
+const quality = new QualityController({
+  onApply: (q) => {
+    scene.setQuality(q);
+    surface.setQuality(q);
+  },
+  onStatus: ({ tier, label, auto, reason }) => {
+    if (!els.quality) return;
+    els.quality.textContent = `${label} · ${auto ? '自动' : '手动'}`;
+    els.quality.classList.toggle('q-mid', tier === 'mid');
+    els.quality.classList.toggle('q-low', tier === 'low');
+    if (reason === 'drop' || reason === 'drop-fast') {
+      toast(`帧率偏低，画质已自动降到「${label}」`, 2600);
+    } else if (reason === 'raise') {
+      toast(`帧率恢复，画质升回「${label}」`, 1800);
+    } else if (reason === 'manual') {
+      toast(`画质：${label}（手动锁定，点这一行可切回自动）`, 2600);
+    } else if (reason === 'auto') {
+      toast('画质：自动跟随帧率', 1800);
+    }
+  },
+});
+els.qualityRow?.addEventListener('click', () => quality.cycle());
+
+window.__demo = { scene, surface, clouds, below, titan, tracker, quality, runCalibration, gestureAction };
 // 云顶的渲染问题（着色器编译失败 / 后期不可用）直接弹到屏幕上，别只躺在 console 里
 surface.onError = (msg) => {
   console.error(msg);
@@ -165,7 +197,9 @@ for (const b of els.scaleOpts) {
 
 function setMode(next) {
   mode = next;
-  els.panel.classList.toggle('show', next === 'hand');
+  // 鼠标模式下也留着面板：帧率和画质两行要看得到，还能一键切回手势
+  els.panel.classList.toggle('show', next !== 'none');
+  els.panel.classList.toggle('mouse', next === 'mouse');
   els.modeBtn.textContent = next === 'hand' ? '切到鼠标模式' : '切到手势模式';
   if (next === 'mouse') {
     target.x = cur.x;
@@ -284,6 +318,8 @@ let viewSwitching = false;
 const titanMoon = cardPlanet?.moons?.find((m) => m.hasSurface) ?? null;
 
 function applyView(next) {
+  // 换场景时着色器要编译，先别把这几十毫秒当成掉帧
+  quality.grace(1.2);
   viewMode = next;
   moonSel = null;
   if (next === 'titan') armed = false; // 进土卫六要重新捏合解锁
@@ -597,6 +633,8 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('pointerdown', (e) => {
   if (mode === 'hand') return;
   if (e.target.closest('button')) return;
+  // 面板里的点击（画质一行、按钮）不触发场景动作
+  if (e.target.closest('#panel')) return;
   // 资料卡上的点击不触发层级跳转
   if (e.target.closest('#dossier')) return;
   if (e.target.closest('.sky-moon')) return;
@@ -651,6 +689,9 @@ window.addEventListener('keydown', (e) => {
     if (viewMode === 'titan') switchView(moonFrom);
     else if (!els.dossier.hidden) closeDossier();
     else doBack();
+  } else if (e.key === 'q' || e.key === 'Q') {
+    quality.cycle();
+    return;
   } else return;
   target.x = Math.min(1, Math.max(0, target.x));
   target.y = Math.min(1, Math.max(0, target.y));
@@ -879,8 +920,10 @@ let fpsFrames = 0;
 function tick(now) {
   requestAnimationFrame(tick);
 
-  const dt = Math.min((now - lastFrame) / 1000, 0.05);
+  const rawDt = Math.min((now - lastFrame) / 1000, 0.5); // 画质统计用真实帧间隔
+  const dt = Math.min(rawDt, 0.05);
   lastFrame = now;
+  quality.sample(rawDt);
 
   const handAlive = mode === 'hand' && performance.now() - lastHandAt < 1200;
   if (mode === 'hand' && !tracker.visible) armed = false;
@@ -1060,6 +1103,12 @@ requestAnimationFrame(tick);
   if (params.get('static') === '1') {
     document.documentElement.classList.add('no-anim');
   }
+
+  // 画质：默认自动；?quality=high|mid|low 锁档（优先级最高）；?static=1（截图）默认锁高，保证出图一致
+  const qp = params.get('quality');
+  if (qp === 'auto') quality.unlock('auto');
+  else if (qp === 'high' || qp === 'mid' || qp === 'low') quality.lock(qp, 'url');
+  else if (params.get('static') === '1') quality.lock('high', 'static');
 
   const auto = params.get('auto');
   if (auto !== null && auto !== '0') {

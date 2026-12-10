@@ -174,6 +174,7 @@ export class SurfaceScene {
     this.onError = null;
     this._watchdogDone = false;
     this.noPost = new URLSearchParams(location.search).get('nopost') === '1';
+    this.quality = null;   // 画质档位，由 js/quality.js 注入（未注入时按高画质）
     this.renderer.debug.onShaderError = (gl, program, vs, fs) => {
       const info = gl.getProgramInfoLog(program) || '';
       const vlog = gl.getShaderInfoLog(vs) || '';
@@ -740,17 +741,9 @@ export class SurfaceScene {
       gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
     );
     this.rtType = hasFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
-    this.rtSamples = Math.min(4, caps.maxSamples || 0);
-
-    this.rtScene = new THREE.WebGLRenderTarget(2, 2, {
-      type: this.rtType,
-      depthBuffer: true,
-      stencilBuffer: false,
-      samples: this.rtSamples,
-    });
-    this.rtBright = new THREE.WebGLRenderTarget(2, 2, { type: this.rtType, depthBuffer: false });
-    this.rtA = new THREE.WebGLRenderTarget(2, 2, { type: this.rtType, depthBuffer: false });
-    this.rtB = new THREE.WebGLRenderTarget(2, 2, { type: this.rtType, depthBuffer: false });
+    this.maxSamples = caps.maxSamples || 0;
+    this.rtSamples = Math.min(this.quality ? this.quality.samples : 4, this.maxSamples);
+    this._allocTargets();
 
     this.quadScene = new THREE.Scene();
     this.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -894,6 +887,26 @@ export class SurfaceScene {
     });
   }
 
+  /** 重建后期用的 RenderTarget（换档时 MSAA 采样数会变，必须重建） */
+  _allocTargets() {
+    for (const k of ['rtScene', 'rtBright', 'rtA', 'rtB']) {
+      if (this[k]) {
+        this[k].dispose();
+        this[k] = null;
+      }
+    }
+    const s = Math.max(0, Math.min(this.rtSamples || 0, this.maxSamples || 0));
+    this.rtScene = new THREE.WebGLRenderTarget(2, 2, {
+      type: this.rtType,
+      depthBuffer: true,
+      stencilBuffer: false,
+      samples: s,
+    });
+    this.rtBright = new THREE.WebGLRenderTarget(2, 2, { type: this.rtType, depthBuffer: false });
+    this.rtA = new THREE.WebGLRenderTarget(2, 2, { type: this.rtType, depthBuffer: false });
+    this.rtB = new THREE.WebGLRenderTarget(2, 2, { type: this.rtType, depthBuffer: false });
+  }
+
   _blit(material, target) {
     this.quad.material = material;
     this.renderer.setRenderTarget(target);
@@ -906,31 +919,62 @@ export class SurfaceScene {
     this._renderPost(scene, camera);
   }
 
+  /**
+   * 画质档位（由 js/quality.js 分发）。
+   * 近景/云顶走后期链，所以这一层的降级最有效：
+   * 像素比、后期分辨率、MSAA 采样数、泛光、太阳光束。
+   */
+  setQuality(q) {
+    this.quality = q;
+    let dirty = false;
+
+    const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, q.pixelRatio, 1.5));
+    if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.001) {
+      this.renderer.setPixelRatio(pr);
+      dirty = true;
+    }
+
+    const want = Math.max(0, Math.min(q.samples, this.maxSamples || 0));
+    if (want !== this.rtSamples) {
+      this.rtSamples = want;
+      this._allocTargets();
+      this.resize();
+      dirty = false; // resize 已经在上面做过了
+    }
+
+    if (dirty) this.resize();
+  }
+
   _renderPost(scene = this.scene, camera = this.camera) {
     const r = this.renderer;
+    const q = this.quality || { bloom: 0.35, godrays: true };
+    const doBloom = q.bloom > 0.001;
 
     r.setRenderTarget(this.rtScene);
     r.clear();
     r.render(scene, camera);
 
-    this.matBright.uniforms.tSrc.value = this.rtScene.texture;
-    this._blit(this.matBright, this.rtBright);
+    if (doBloom) {
+      this.matBright.uniforms.tSrc.value = this.rtScene.texture;
+      this._blit(this.matBright, this.rtBright);
 
-    let src = this.rtBright;
-    for (let i = 0; i < 2; i++) {
-      this.matBlur.uniforms.tSrc.value = src.texture;
-      this.matBlur.uniforms.uDir.value.set(1.0 / this.bw, 0);
-      this._blit(this.matBlur, this.rtA);
-      this.matBlur.uniforms.tSrc.value = this.rtA.texture;
-      this.matBlur.uniforms.uDir.value.set(0, 1.0 / this.bh);
-      this._blit(this.matBlur, this.rtB);
-      src = this.rtB;
+      let src = this.rtBright;
+      for (let i = 0; i < 2; i++) {
+        this.matBlur.uniforms.tSrc.value = src.texture;
+        this.matBlur.uniforms.uDir.value.set(1.0 / this.bw, 0);
+        this._blit(this.matBlur, this.rtA);
+        this.matBlur.uniforms.tSrc.value = this.rtA.texture;
+        this.matBlur.uniforms.uDir.value.set(0, 1.0 / this.bh);
+        this._blit(this.matBlur, this.rtB);
+        src = this.rtB;
+      }
     }
 
     const u = this.matComposite.uniforms;
     u.tScene.value = this.rtScene.texture;
     u.tBloom.value = this.rtB.texture;
     u.tBright.value = this.rtBright.texture;
+    u.uBloom.value = doBloom ? q.bloom : 0;
     u.uTime.value = this.t;
     u.uRes.value.set(this.rtScene.width, this.rtScene.height);
 
@@ -938,7 +982,7 @@ export class SurfaceScene {
     sp.project(this.camera);
     const onScreen = sp.z < 1 && Math.abs(sp.x) < 1.4 && Math.abs(sp.y) < 1.4;
     u.uSunScreen.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5);
-    u.uSunOn.value = onScreen ? 1.0 : 0.0;
+    u.uSunOn.value = onScreen && q.godrays ? 1.0 : 0.0;
 
     const dirLen = Math.hypot(sp.x, sp.y) || 1;
     this.uSunUV.value.set(sp.x / dirLen, sp.y / dirLen);
@@ -1090,8 +1134,10 @@ export class SurfaceScene {
     const dsize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     const cap = 2560;
     const k = Math.min(1, cap / Math.max(dsize.x, 1));
-    const rw = Math.max(2, Math.floor(dsize.x * k));
-    const rh = Math.max(2, Math.floor(dsize.y * k));
+    // 画质档位里的后期分辨率系数：低配把 HDR 场景渲染到更小的 RT 再放大
+    const scale = (this.quality && this.quality.rtScale) || 1;
+    const rw = Math.max(2, Math.floor(dsize.x * k * scale));
+    const rh = Math.max(2, Math.floor(dsize.y * k * scale));
     this.rtScene.setSize(rw, rh);
     this.bw = Math.max(2, Math.floor(rw / 4));
     this.bh = Math.max(2, Math.floor(rh / 4));

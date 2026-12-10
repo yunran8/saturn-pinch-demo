@@ -759,6 +759,16 @@ export class SpaceScene {
     return this.trueScale;
   }
 
+  /** 画质档位（由 js/quality.js 分发）：太阳系这一层没有后期，只调像素比 */
+  setQuality(q) {
+    this.quality = q;
+    const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+    if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.001) {
+      this.renderer.setPixelRatio(pr);
+      this.resize();
+    }
+  }
+
   /** 把过渡进度落到每颗行星（缩放挂在 holder 上，球体和光晕一起变） */
   _applyPlanetScale() {
     const m = this.scaleMixEased;

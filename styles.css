@@ -800,3 +800,16 @@ button:disabled { opacity: .45; pointer-events: none; }
   .actions { flex-direction: column; }
   #hintbar { font-size: 12px; padding: 9px 16px; }
 }
+
+/* 画质档位：面板里那一行可点，切 自动 / 高 / 中 / 低 */
+.row.q { cursor: pointer; user-select: none; }
+.row.q:hover span, .row.q:hover b { color: var(--gold); }
+.row b.q-mid { color: #f0c987; }
+.row b.q-low { color: #f09a6a; }
+
+/* 鼠标模式：面板只留 帧率 / 画质 / 切回手势，不显示摄像头与姿态 */
+#panel.mouse .cam,
+#panel.mouse .row.hand { display: none; }
+
+/* 鼠标模式下没有摄像头，重新校准没有意义 */
+#panel.mouse #recalibBtn { display: none; }
