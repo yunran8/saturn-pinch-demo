@@ -516,6 +516,28 @@ function updateDeeper() {
       y = Math.min(yy, view.h - 122);
     }
   }
+  // 近景层里卫星就浮在星球下方，别让按钮盖在月球脸上
+  if ((viewMode === 'closeup' || viewMode === 'planet') && closeupScene) {
+    const others = (activePlanet?.moons ?? [])
+      .map((m) => {
+        const sc2 = viewMode === 'closeup' ? surface : closeupScene;
+        return typeof sc2.project === 'function' ? sc2.project('moon:' + m.id) : null;
+      })
+      .filter((p) => p && p.visible);
+    const clash = (tx, ty) => others.some((p) => Math.hypot(p.x - tx, p.y - ty) < 118);
+    if (clash(x, y)) {
+      const cands = [
+        [x + 230, y], [x - 230, y], [x, y + 96], [x + 230, y + 96], [view.w / 2, view.h - 126],
+      ];
+      for (const [cx2, cy2] of cands) {
+        if (!clash(cx2, cy2) && cx2 > 90 && cx2 < view.w - 90 && cy2 < view.h - 90) {
+          x = cx2;
+          y = cy2;
+          break;
+        }
+      }
+    }
+  }
   el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, 0)`;
 }
 
@@ -597,7 +619,8 @@ function updateSkyMoons(px, py) {
 function moonNear(px, py, radius = 95) {
   const sc = activeScene();
   if (!sc || typeof sc.project !== 'function') return null;
-  for (const m of cardPlanet?.moons ?? []) {
+  // 必须用"当前这颗行星"的卫星：cardPlanet 是加载时的快照（永远是土星）
+  for (const m of activePlanet?.moons ?? cardPlanet?.moons ?? []) {
     const p = sc.project('moon:' + m.id) ?? { visible: false };
     if (p.visible && Math.hypot(p.x - px, p.y - py) < radius) return m;
   }
@@ -798,8 +821,11 @@ function gestureAction(pose) {
     return;
   }
 
-  /* 行星近景：和土星近景一样——准星压在星球上捏合 = 继续往下；
-     压在空处捏合 = 解锁（之后聚拢保持才退回太阳系）。 */
+  /* 行星近景：流程和土星近景**完全一致**——
+       捏合在卫星上 → 选中（张开手掌进入该卫星）
+       捏合在星球上 → 直接进下一层
+       捏合在空处   → 解锁；张开 = 进下一层，五指聚拢保持 = 退回太阳系
+     以前这里 pinch 之后直接 return，所以"张开手掌"永远没反应。 */
   if (viewMode === 'planet') {
     const now = performance.now();
     if (calibrating || !tracker.calib) return;
@@ -808,11 +834,22 @@ function gestureAction(pose) {
     const px = cur.x * view.w;
     const py = cur.y * view.h;
     const onPlanet = !!closeupScene?.hitTest(px, py).hit;
+    const chain = viewChain(activePlanet?.id);
+    const nextName = LAYER_LABEL[chain[2]] ?? '下一层';
+    const hasNext = chain.length > 2;
 
     if (pose === 'pinch') {
+      const m = moonNear(px, py, 82);
+      if (m) {
+        moonSel = m;
+        armed = true;
+        armedAt = now;
+        cmdLockUntil = now + 400;
+        toast('已选中 ' + m.name + '：张开手掌进入', 2200);
+        return;
+      }
       if (onPlanet) {
-        const chain = viewChain(activePlanet?.id);
-        const nextName = LAYER_LABEL[chain[2]] ?? '下一层';
+        moonSel = null;
         if (doOpen()) {
           cmdLockUntil = now + 700;
           armed = false;
@@ -825,12 +862,37 @@ function gestureAction(pose) {
       armed = true;
       armedAt = now;
       cmdLockUntil = now + 400;
-      toast('已解锁：五指聚拢保持 = 退回太阳系', 2200);
+      toast(
+        hasNext
+          ? '已解锁：张开手掌 = 进入' + nextName + '，聚拢保持 = 退回太阳系'
+          : '已解锁：五指聚拢保持 = 退回太阳系',
+        2200
+      );
       return;
     }
+
+    if (pose === 'open' && armed) {
+      if (moonSel) {
+        const m = moonSel;
+        moonSel = null;
+        armed = false;
+        cmdLockUntil = now + 600;
+        openMoon(m);
+        return;
+      }
+      armed = false;
+      cmdLockUntil = now + 700;
+      if (hasNext && doOpen()) {
+        toast('进入' + (activePlanet?.name ?? '行星') + ' · ' + nextName, 1400);
+      } else {
+        toast('已经是最后一层了：五指聚拢保持 = 退回太阳系', 1800);
+      }
+      return;
+    }
+
     if (pose === 'fist' && armed) {
       armed = false;
-      cmdLockUntil = now + 500;
+      cmdLockUntil = now + 520;
       scene.goTo(0);
       return;
     }
@@ -856,6 +918,14 @@ function gestureAction(pose) {
       cmdLockUntil = performance.now() + 700;
       return;
     }
+  }
+
+  // 近景：张开手掌 → 没有选中卫星时就往下钻（和行星近景保持一致）
+  if (viewMode === 'closeup' && pose === 'open' && armed && !moonSel) {
+    armed = false;
+    cmdLockUntil = performance.now() + 700;
+    if (!doOpen()) toast('已经是最后一层了', 1400);
+    return;
   }
 
   // 近景：张开手掌 → 进入刚才选中的卫星
@@ -1541,19 +1611,24 @@ requestAnimationFrame(tick);
 
   // 直接进某颗行星（截图 / 调试用）：?planet=venus
   const wantPlanet = params.get('planet');
-  if (wantPlanet && PLANET_SETUP[wantPlanet]) {
+  if (wantPlanet && (PLANET_SETUP[wantPlanet] || wantPlanet === 'saturn')) {
     activePlanet = getPlanet(wantPlanet) ?? activePlanet;
     if (activePlanet) {
       buildCard(activePlanet);
       buildSkyMoons(activePlanet);
     }
-    closeupScene.preload(wantPlanet);
-    setTimeout(() => {
+    if (wantPlanet !== 'saturn') closeupScene.preload(wantPlanet);
+    const enterPlanet = () => {
       scene.selectPlanet(wantPlanet);
       scene.goTo(1);
       scene.p = 1;
       scene.targetP = 1;
-    }, 500);
+    };
+    setTimeout(enterPlanet, 500);
+    // 有些行星（土星是初始选中那颗）在 selectPlanet 里会重排机位，5 秒后再补一次
+    setTimeout(() => {
+      if (scene.settledLevel < 1) enterPlanet();
+    }, 1600);
   }
 
   /* ?level=N 跳到这颗行星的第 N 层（1 近景 / 2 云顶或地表 / 3 最里层）。

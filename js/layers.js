@@ -263,7 +263,7 @@ export const GROUND_CFG = {
     name: '月球 · 地表',
     typeIndex: GROUND_TYPES.craters,
     sunEl: 0.52,
-    sunAz: 2.1,
+    sunAz: 1.25,
     sunColor: '#fffaf0',
     sunGlow: 1.2,
     skyZenith: '#000205',
@@ -280,7 +280,7 @@ export const GROUND_CFG = {
     rocks: { count: 26 },
     skyBodies: [
       // 地球挂在月球的天空里（真实的角直径约 1.9°，这里放大到 6° 才看得清）
-      { angularDeg: 6.5, az: -0.5, el: 0.36, colorA: '#4a8fd8', colorB: '#e8f4ff', bands: 0, gain: 2.2 },
+      { angularDeg: 8, az: -0.32, el: 0.33, colorA: '#4a8fd8', colorB: '#e8f4ff', bands: 0, gain: 2.4, tex: 'earth_atmos_2048.jpg' },
     ],
     eye: 1.7,
   },
@@ -355,27 +355,30 @@ export const GROUND_CFG = {
   },
 };
 
-/* ---------------- 近景层里的卫星（挂在天上的小圆盘） ---------------- */
-
+/* ---------------- 近景层里的卫星 ----------------
+   size 是视直径（弧度，示意放大过：真实视直径只有 0.5–4°，点不中也看不清）。
+   颜色用来在近景层里把卫星"画"成一个有明暗的球，而不是一个亮点。 */
 export const MOON_SKY = {
-  moon: { lon: 0.42, lat: 0.26, r: 0.0, size: 0.05 },
-  io: { lon: 0.5, lat: 0.3, r: 0.0, size: 0.042 },
-  europa: { lon: 0.66, lat: 0.34, r: 0.0, size: 0.038 },
-  ganymede: { lon: 0.78, lat: 0.22, r: 0.0, size: 0.046 },
-  callisto: { lon: 0.88, lat: 0.4, r: 0.0, size: 0.044 },
-  phobos: { lon: 0.55, lat: 0.12, r: 0.0, size: 0.016 },
-  deimos: { lon: 0.72, lat: 0.5, r: 0.0, size: 0.012 },
-  triton: { lon: 0.6, lat: 0.3, r: 0.0, size: 0.040 },
-  titania: { lon: 0.44, lat: 0.44, r: 0.0, size: 0.024 },
-  miranda: { lon: 0.8, lat: 0.18, r: 0.0, size: 0.018 },
-  ariel: { lon: 0.56, lat: 0.2, r: 0.0, size: 0.02 },
-  oberon: { lon: 0.9, lat: 0.3, r: 0.0, size: 0.022 },
-  enceladus: { lon: 0.5, lat: 0.34, r: 0.0, size: 0.024 },
-  mimas: { lon: 0.7, lat: 0.15, r: 0.0, size: 0.02 },
-  iapetus: { lon: 0.86, lat: 0.46, r: 0.0, size: 0.026 },
-  proteus: { lon: 0.5, lat: 0.42, r: 0.0, size: 0.018 },
-  nereid: { lon: 0.8, lat: 0.12, r: 0.0, size: 0.014 },
+  moon: { lon: 0.42, lat: 0.24, size: 0.10, a: '#efeae0', b: '#8d8880' },
+  io: { lon: 0.5, lat: 0.28, size: 0.085, a: '#f0e2a8', b: '#b0702c' },
+  europa: { lon: 0.66, lat: 0.32, size: 0.078, a: '#f2f6fa', b: '#a9bccb' },
+  ganymede: { lon: 0.78, lat: 0.2, size: 0.092, a: '#c9c3b8', b: '#6f6559' },
+  callisto: { lon: 0.88, lat: 0.38, size: 0.088, a: '#a29a8e', b: '#4e4740' },
+  titan: { lon: 0.36, lat: 0.42, size: 0.1, a: '#e8b96a', b: '#a9701f' },
+  enceladus: { lon: 0.5, lat: 0.34, size: 0.07, a: '#fbfdff', b: '#c2d2de' },
+  mimas: { lon: 0.7, lat: 0.14, size: 0.062, a: '#dcdcd6', b: '#8f8d88' },
+  iapetus: { lon: 0.86, lat: 0.46, size: 0.074, a: '#8d8880', b: '#2b2926' },
+  phobos: { lon: 0.55, lat: 0.12, size: 0.058, a: '#9a9086', b: '#4a423b' },
+  deimos: { lon: 0.72, lat: 0.5, size: 0.05, a: '#a8a196', b: '#544d45' },
+  triton: { lon: 0.6, lat: 0.3, size: 0.076, a: '#e6dcdd', b: '#9c8b90' },
+  titania: { lon: 0.44, lat: 0.44, size: 0.068, a: '#c2c2c6', b: '#6b6a70' },
+  miranda: { lon: 0.8, lat: 0.16, size: 0.058, a: '#c6cace', b: '#70747a' },
+  ariel: { lon: 0.56, lat: 0.2, size: 0.064, a: '#d8dade', b: '#7f838a' },
+  oberon: { lon: 0.9, lat: 0.3, size: 0.066, a: '#b2aea8', b: '#5b5751' },
+  proteus: { lon: 0.5, lat: 0.42, size: 0.055, a: '#8a8e94', b: '#41464c' },
+  nereid: { lon: 0.8, lat: 0.12, size: 0.048, a: '#948f89', b: '#4a4641' },
 };
+
 
 /* ---------------- 其余卫星的地表（都是无大气的黑天 + 满天星） ---------------- */
 

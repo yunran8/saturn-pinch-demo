@@ -219,7 +219,9 @@ const BODY_VERT = /* glsl */ `
   varying vec3 vWorld;
   varying vec3 vLocal;
   varying vec3 vNormalW;
+  varying vec2 vUv2;
   void main() {
+    vUv2 = uv;
     vLocal = normalize(position);
     vec4 wp = modelMatrix * vec4(position, 1.0);
     vWorld = wp.xyz;
@@ -233,9 +235,12 @@ const BODY_FRAG = /* glsl */ `
   varying vec3 vWorld;
   varying vec3 vLocal;
   varying vec3 vNormalW;
+  varying vec2 vUv2;
   uniform vec3 uSunDir, uSunCol, uColorA, uColorB;
   uniform float uBands;   // 0 = 纯色，>0 = 云带频率
   uniform float uGain;
+  uniform sampler2D uMap;
+  uniform float uHasMap;
 
   ${NOISE_GLSL}
 
@@ -246,7 +251,11 @@ const BODY_FRAG = /* glsl */ `
     vec3 L = normalize(uSunDir);
 
     vec3 alb = uColorA;
-    if (uBands > 0.001) {
+    if (uHasMap > 0.5) {
+      // 有实测贴图（地球）就直接采样，别用纯色
+      vec3 t = texture2D(uMap, vUv2).rgb;
+      alb = pow(t, vec3(2.2));
+    } else if (uBands > 0.001) {
       float lat = asin(clamp(nL.y, -1.0, 1.0));
       float w = fbm2(vec2(lat * uBands, 1.0)) - 0.5;
       float band = sin(lat * uBands + w * 2.0) * 0.5 + 0.5;
@@ -363,12 +372,25 @@ export class GroundScene {
         uColorB: { value: new THREE.Color(b.colorB ?? '#8a7f72') },
         uBands: { value: b.bands ?? 0 },
         uGain: { value: b.gain ?? 1.4 },
+        uMap: { value: null },
+        uHasMap: { value: 0 },
       },
       vertexShader: BODY_VERT,
       fragmentShader: BODY_FRAG,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
+
+    // 地球这种有现成贴图的，直接贴上去（不然天空里就是一颗蓝蛋）
+    if (b.tex) {
+      const url = new URL(`../vendor/planets/${b.tex}`, import.meta.url).href;
+      new THREE.TextureLoader().load(url, (t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.wrapS = THREE.RepeatWrapping;
+        mat.uniforms.uMap.value = t;
+        mat.uniforms.uHasMap.value = 1;
+      });
+    }
     const az = b.az ?? 0;
     const el = b.el ?? 0.4;
     mesh.position.set(
