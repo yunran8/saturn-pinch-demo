@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { wrapSurfaceTextures } from './surface-map.js';
+import { MOON_SKY } from './layers.js';
 
 /* ============================================================
    行星 · 近景（通用；土星另有自己的四级流程，不在这里）
@@ -380,6 +381,47 @@ function solidTexture(hex) {
   return tex;
 }
 
+/* 卫星：天上的一枚小圆盘（和土星近景那层同一个做法） */
+function makeMoonTexture() {
+  const S = 128;
+  const cv = document.createElement('canvas');
+  cv.width = S;
+  cv.height = S;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(255,251,240,1)');
+  g.addColorStop(0.42, 'rgba(250,241,220,0.98)');
+  g.addColorStop(0.55, 'rgba(232,216,188,0.4)');
+  g.addColorStop(1, 'rgba(190,168,140,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/* 卫星外面那圈细环：只表示"这里能点"，不改变大小 */
+function makeRingMarkerTexture() {
+  const S = 256;
+  const cv = document.createElement('canvas');
+  cv.width = S;
+  cv.height = S;
+  const ctx = cv.getContext('2d');
+  ctx.strokeStyle = 'rgba(255, 226, 176, 0.95)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 10, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 236, 200, 0.35)';
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 10, 0, Math.PI * 2);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function flatNormalTexture() {
   const tex = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, THREE.RGBAFormat);
   tex.needsUpdate = true;
@@ -418,6 +460,12 @@ export class PlanetCloseup {
     this._flatNormal = flatNormalTexture();
     this._solid = new Map(); // 占位纯色贴图
     this._black = solidTexture('#000000');
+
+    this.moonGroup = new THREE.Group();
+    this.scene.add(this.moonGroup);
+    this.moonSprites = {};
+    this._moonTex = makeMoonTexture();
+    this._ringTex = makeRingMarkerTexture();
 
     this._buildStars();
     this._buildSun();
@@ -777,6 +825,66 @@ export class PlanetCloseup {
     this._placeCamera(0, 0);
   }
 
+  /**
+   * 把卫星挂到近景的天空里（和土星近景那层一样：圆盘 + 可点细环）。
+   * 位置用 layers.js 的 MOON_SKY（lon/lat/size 都是示意，真实视直径太小点不中）。
+   */
+  setMoons(moons) {
+    for (const obj of [...this.moonGroup.children]) {
+      this.moonGroup.remove(obj);
+      obj.material?.dispose?.();
+    }
+    this.moonSprites = {};
+    if (!this.setup || !moons) return;
+
+    const rKm = this.setup.rKm;
+    const camDist = this.camDist ?? 3.9 * rKm;
+    moons.forEach((m, i) => {
+      const sky = MOON_SKY[m.id];
+      if (!sky) return;
+      const rad = rKm * (2.1 + i * 0.5);
+      const y = Math.sin(sky.lat) * rad * 0.7;
+      const rr = Math.cos(sky.lat) * rad;
+      const pos = new THREE.Vector3(Math.sin(sky.lon) * rr, y, Math.cos(sky.lon) * rr);
+
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this._moonTex,
+          color: 0xfff2dc,
+          transparent: true,
+          depthWrite: false,
+          depthTest: false,
+          blending: THREE.AdditiveBlending,
+          opacity: 0.95,
+          fog: false,
+        })
+      );
+      sprite.position.copy(pos);
+      sprite.scale.setScalar((sky.size ?? 0.03) * camDist);
+      sprite.renderOrder = 5;
+      this.moonGroup.add(sprite);
+
+      const marker = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: this._ringTex,
+          color: 0xffe2b0,
+          transparent: true,
+          depthWrite: false,
+          depthTest: false,
+          blending: THREE.AdditiveBlending,
+          opacity: 0.4,
+          fog: false,
+        })
+      );
+      marker.position.copy(pos);
+      marker.scale.setScalar((sky.size ?? 0.03) * camDist * 2.1);
+      marker.renderOrder = 4;
+      this.moonGroup.add(marker);
+
+      this.moonSprites[m.id] = sprite;
+    });
+  }
+
   /* ---------------- 机位 ---------------- */
 
   _placeCamera(dYaw, dPitch) {
@@ -853,8 +961,20 @@ export class PlanetCloseup {
     return { hit: p.visible && d < p.radiusPx * 1.04, cx: p.x, cy: p.y, dist: d, reach: p.radiusPx };
   }
 
-  project() {
-    return { visible: false, x: 0, y: 0 };
+  project(key) {
+    if (!key || key.indexOf('moon:') !== 0) return { visible: false, x: 0, y: 0 };
+    const sprite = this.moonSprites[key.slice(5)];
+    if (!sprite) return { visible: false, x: 0, y: 0 };
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const p = sprite.position.clone().project(this.camera);
+    const x = (p.x * 0.5 + 0.5) * w;
+    const y = (-p.y * 0.5 + 0.5) * h;
+    return {
+      visible: p.z < 1 && x > -40 && x < w + 40 && y > -40 && y < h + 40,
+      x,
+      y,
+    };
   }
 
   resize() {
