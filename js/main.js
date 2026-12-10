@@ -274,6 +274,7 @@ function buildMarks(marks) {
    前两层里的 space 用 canvas 透明度过渡；后面几层共用一张画布，用闪白遮住硬切。 */
 let viewMode = 'space';
 let hoverMoon = null; // 鼠标悬停在哪颗卫星上（悬停时冻结环视）
+let moonFrom = 'top'; // 卫星支线是从哪一层进去的：'closeup' 或 'top'
 let viewSwitching = false;
 
 const titanMoon = cardPlanet?.moons?.find((m) => m.hasSurface) ?? null;
@@ -371,7 +372,7 @@ function updateSkyMoons(px, py) {
   }
 }
 
-function moonNear(px, py, radius = 46) {
+function moonNear(px, py, radius = 95) {
   for (const m of cardPlanet?.moons ?? []) {
     const p = activeScene()?.project('moon:' + m.id) ?? { visible: false };
     if (p.visible && Math.hypot(p.x - px, p.y - py) < radius) return m;
@@ -380,10 +381,12 @@ function moonNear(px, py, radius = 46) {
 }
 
 function moonAt(px, py) {
-  return moonNear(px, py, 46);
+  return moonNear(px, py, 95);
 }
 
 function openMoon(m) {
+  // 记住是从哪一层点进去的，返回时回到那一层
+  moonFrom = viewMode === 'closeup' ? 'closeup' : 'top';
   if (m.hasSurface) switchView('titan');
   else openDossier(m);
 }
@@ -472,7 +475,7 @@ function doBack() {
 function gestureAction(pose) {
   // 土卫六地表：五指聚拢 = 返回云顶
   if (viewMode === 'titan') {
-    if (pose === 'fist') switchView('top');
+    if (pose === 'fist') switchView(moonFrom);
     return;
   }
 
@@ -551,7 +554,7 @@ window.addEventListener('pointerdown', (e) => {
 
   // 土卫六地表：任意点击 = 返回云顶
   if (viewMode === 'titan') {
-    switchView('top');
+    switchView(moonFrom);
     return;
   }
 
@@ -593,7 +596,7 @@ window.addEventListener('keydown', (e) => {
     else if (lv === 1 || lv === 2) doOpen();
   } else if (e.key === 'Escape' || e.key === 'Backspace') {
     e.preventDefault();
-    if (viewMode === 'titan') switchView('top');
+    if (viewMode === 'titan') switchView(moonFrom);
     else if (!els.dossier.hidden) closeDossier();
     else doBack();
   } else return;
@@ -849,9 +852,13 @@ function tick(now) {
   else if (scene.targetP >= 2) wantView = scene.p > 1.75 ? 'top' : 'closeup';
   else if (scene.targetP >= 1) wantView = scene.p > 0.55 ? 'closeup' : 'space';
 
-  // 土卫六是手动进入的支线：不要被自动视图选择顶回来
+  // 土卫六是手动进入的支线：只有"层级真的变了"才把视图顶回去，
+  // 否则刚点进去的那一帧就会被切走（表现就是"点不进去"）
   if (viewMode === 'titan') {
-    if (scene.targetP < 2) switchView('top');
+    const stayLevel = moonFrom === 'closeup' ? 1 : 2;
+    if (scene.targetP !== stayLevel) {
+      switchView(scene.targetP >= 2 ? 'top' : scene.targetP >= 1 ? 'closeup' : 'space');
+    }
   } else {
     switchView(wantView);
   }
@@ -859,13 +866,13 @@ function tick(now) {
 
   if (viewMode === 'closeup') {
     // 近景层：准星靠近卫星时冻结环视
-    const overMoon = moonNear(px, py, 60);
+    const overMoon = moonNear(px, py, 95);
     if (hoverMoon || overMoon) surface.holdLook();
     else surface.look(cur.x, cur.y);
     surface.update(dt);
     updateSkyMoons(px, py);
   } else if (viewMode === 'top') {
-    const overMoon = moonNear(px, py, 60);
+    const overMoon = moonNear(px, py, 95);
     if (hoverMoon || overMoon) clouds.holdLook();
     else clouds.look(cur.x, cur.y);
     clouds.update(dt);
@@ -950,7 +957,7 @@ function tick(now) {
     else setHint('　');
   } else {
     if (lv === 0) setHint(overPlanet ? '点击 → 选中土星' : '移动准星，对准土星');
-    else if (lv === 1) setHint('点击 = 放大　｜　右键 / Esc = 退回');
+    else if (lv === 1) setHint('点击卫星名 = 进入　｜　点空白 = 放大　｜　右键 / Esc = 退回');
     else if (lv === 2) setHint('点击卫星 = 进入　｜　点空白 = 下潜　｜　右键 / Esc = 退回');
     else if (lv === 3) setHint('移动准星 = 环视　｜　右键 / Esc = 退回');
     else setHint('　');

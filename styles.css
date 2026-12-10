@@ -437,40 +437,61 @@ html.no-anim *::after {
 body.top .sky-moons, body.closeup .sky-moons { display: block; }
 body.surface:not(.top):not(.below):not(.titan) .marks { opacity: 0; }
 
+/* 卫星入口：做成"能一眼看见、能点中"的地面按钮，而不是一行小字 */
 .sky-moon {
   position: absolute;
   left: 0;
   top: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
+  gap: 7px;
+  padding: 6px 12px 6px 10px;
   white-space: nowrap;
-  opacity: 0.55;
-  transition: opacity 0.2s ease;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 201, 135, 0.42);
+  background: rgba(8, 12, 22, 0.62);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+  opacity: 0.92;
+  transition: opacity 0.2s ease, border-color 0.2s ease, transform 0.08s ease;
   will-change: transform;
   pointer-events: auto;
   cursor: pointer;
 }
 .sky-moon.hide { display: none; }
-.sky-moon.near { opacity: 1; }
+.sky-moon.near {
+  opacity: 1;
+  border-color: var(--gold);
+  background: rgba(28, 22, 10, 0.82);
+  box-shadow: 0 0 0 2px rgba(240, 201, 135, 0.18), 0 4px 18px rgba(0, 0, 0, 0.6);
+}
+
+.sky-moon::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(240, 201, 135, 0.9);
+  flex: none;
+}
 
 .sm-name {
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  color: var(--ink-dim);
+  font-size: 13px;
+  letter-spacing: 0.10em;
+  color: var(--ink);
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85);
 }
 .sky-moon.near .sm-name { color: var(--gold); }
 
 .sm-tag {
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   border: 1px solid var(--gold-dim);
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.14em;
   color: var(--gold);
-  opacity: 0;
+  opacity: 0.85;
   transition: opacity 0.2s ease;
 }
 .sky-moon.near .sm-tag { opacity: 1; }

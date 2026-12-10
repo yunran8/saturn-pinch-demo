@@ -108,6 +108,27 @@ function makeGlowTexture(size = 256) {
   return tex;
 }
 
+/* 卫星外圈的细环：纯 UI 标记，用来告诉玩家"这里能点"，不代表卫星有环 */
+function makeRingMarkerTexture() {
+  const S = 256;
+  const cv = document.createElement('canvas');
+  cv.width = S;
+  cv.height = S;
+  const ctx = cv.getContext('2d');
+  ctx.strokeStyle = 'rgba(255, 226, 176, 0.95)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 10, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 236, 200, 0.35)';
+  ctx.lineWidth = 12;
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2 - 10, 0, Math.PI * 2);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 function makeMoonTexture() {
   const S = 128;
   const cv = document.createElement('canvas');
@@ -130,10 +151,10 @@ function makeMoonTexture() {
 /* 卫星：真实视直径只有零点几度，这里放大约 4 倍才看得清、点得中；
    位置按赤道面附近摆，全部放在画面右侧（左侧是资料卡） */
 const MOON_SKY = {
-  titan: { lon: 0.34, lat: 0.13, r: 158000, size: 0.020 },
-  enceladus: { lon: 0.66, lat: 0.02, r: 136000, size: 0.013 },
-  mimas: { lon: 0.24, lat: -0.15, r: 122000, size: 0.011 },
-  iapetus: { lon: 0.80, lat: 0.10, r: 215000, size: 0.012 },
+  titan: { lon: 0.52, lat: 0.32, r: 158000, size: 0.042 },
+  enceladus: { lon: 0.82, lat: 0.08, r: 136000, size: 0.028 },
+  mimas: { lon: 0.30, lat: -0.05, r: 122000, size: 0.024 },
+  iapetus: { lon: 0.62, lat: 0.52, r: 215000, size: 0.026 },
 };
 
 /* ---------------- 场景 ---------------- */
@@ -626,7 +647,9 @@ export class SurfaceScene {
 
   _buildSkyMoons() {
     const tex = makeMoonTexture();
+    const ringMarkerTex = makeRingMarkerTexture();
     this.moonSprites = {};
+    this.moonMarkers = {};
     for (const [id, m] of Object.entries(MOON_SKY)) {
       const sprite = new THREE.Sprite(
         new THREE.SpriteMaterial({
@@ -642,11 +665,32 @@ export class SurfaceScene {
       );
       const y = Math.sin(m.lat) * m.r * 0.6;
       const rr = Math.cos(m.lat) * m.r;
-      sprite.position.set(Math.sin(m.lon) * rr, y, Math.cos(m.lon) * rr);
+      const pos = new THREE.Vector3(Math.sin(m.lon) * rr, y, Math.cos(m.lon) * rr);
+
+      sprite.position.copy(pos);
       sprite.scale.setScalar(m.size * CAM_DIST);
       sprite.renderOrder = 5;
       this.scene.add(sprite);
       this.moonSprites[id] = sprite;
+
+      // 外面套一圈细环：标出"这颗可以点"，不改变卫星本身的大小
+      const marker = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: ringMarkerTex,
+          color: 0xffe2b0,
+          transparent: true,
+          depthWrite: false,
+          depthTest: false,
+          blending: THREE.AdditiveBlending,
+          opacity: 0.42,
+          fog: false,
+        })
+      );
+      marker.position.copy(pos);
+      marker.scale.setScalar(m.size * CAM_DIST * 2.0);
+      marker.renderOrder = 4;
+      this.scene.add(marker);
+      this.moonMarkers[id] = marker;
     }
   }
 
