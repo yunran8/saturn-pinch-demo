@@ -434,7 +434,8 @@ html.no-anim *::after {
   pointer-events: none;
   display: none;
 }
-body.top .sky-moons, body.closeup .sky-moons { display: block; }
+/* 卫星名字标签只在「选中土星」那一层出现；进了土星就不要了 */
+body.closeup .sky-moons { display: block; }
 body.surface:not(.top):not(.below):not(.titan) .marks { opacity: 0; }
 
 /* 卫星入口：做成"能一眼看见、能点中"的地面按钮，而不是一行小字 */

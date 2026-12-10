@@ -220,13 +220,16 @@ function buildCard(planet) {
   );
 }
 
-/* 卡片只挂在「选中土星」这一级：选中 → 浮出，靠近近景 / 退回 → 收起。
+/* 卡片只挂在「选中土星」这一级：选中 → 浮出，离开这一层 / 进卫星 → 收起。
    用 settledLevel 而不是 p，动画途中不会闪。 */
 let cardLevel = -2;
+let cardWasOn = false;
 function syncCard(level) {
-  if (level === cardLevel) return;
+  // 进了土卫六地表 / 云顶 / 云下都要把土星资料卡收起来
+  const on = level === 1 && (viewMode === 'space' || viewMode === 'closeup');
+  if (level === cardLevel && on === cardWasOn) return;
   cardLevel = level;
-  const on = level === 1;
+  cardWasOn = on;
   els.card.classList.toggle('on', on);
   els.card.setAttribute('aria-hidden', on ? 'false' : 'true');
 }
@@ -288,6 +291,9 @@ function applyView(next) {
   document.body.classList.toggle('titan', next === 'titan');
   scene.skipRender = next !== 'space';
   els.backBtn.hidden = next !== 'titan';
+  if (next === 'titan') {
+    els.backBtn.textContent = moonFrom === 'closeup' ? '← 返回近景' : '← 返回云顶';
+  }
 
   // 卫星资料卡只在这两层有效
   if (next !== 'top' && next !== 'closeup') closeDossier();
@@ -479,8 +485,8 @@ function gestureAction(pose) {
     return;
   }
 
-  // 云顶 / 近景：准星对准卫星时，捏合 = 进入那颗卫星
-  if ((viewMode === 'top' || viewMode === 'closeup') && pose === 'pinch') {
+  // 近景：准星对准卫星时，捏合 = 进入那颗卫星；对准土星本体 = 进入下一层
+  if (viewMode === 'closeup' && pose === 'pinch') {
     const px = cur.x * view.w;
     const py = cur.y * view.h;
     const m = moonNear(px, py, 95);
@@ -489,8 +495,7 @@ function gestureAction(pose) {
       cmdLockUntil = performance.now() + 600;
       return;
     }
-    // 近景层：捏到土星本体 = 进入下一层（和鼠标点击一致）
-    if (viewMode === 'closeup' && surface.hitTest(px, py).hit) {
+    if (surface.hitTest(px, py).hit) {
       doOpen();
       cmdLockUntil = performance.now() + 700;
       return;
@@ -566,19 +571,16 @@ window.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // 近景 / 云顶：先看是不是点在天上的某颗卫星上
-  if (viewMode === 'top' || viewMode === 'closeup') {
+  // 近景层：先看是不是点在卫星上，再看是不是点在土星本体上（点空白不动作）
+  if (viewMode === 'closeup') {
     const m = moonAt(e.clientX, e.clientY);
     if (m) {
       openMoon(m);
       return;
     }
-    // 近景层：只有点在土星本体上才进入下一层，点空白什么都不做
-    if (viewMode === 'closeup') {
-      if (surface.hitTest(e.clientX, e.clientY).hit) doOpen();
-      else toast('点土星 = 进入　｜　点卫星名 = 查看卫星', 1800);
-      return;
-    }
+    if (surface.hitTest(e.clientX, e.clientY).hit) doOpen();
+    else toast('点土星 = 进入　｜　点卫星名 = 查看卫星', 1800);
+    return;
   }
 
   const now = performance.now();
@@ -955,8 +957,8 @@ function tick(now) {
   if (viewMode === 'titan') {
     setHint(
       mode === 'hand'
-        ? '移动手掌 = 环视　｜　五指聚拢 = 返回云顶'
-        : '移动准星 = 环视　｜　点击 / 右键 / Esc = 返回云顶'
+        ? '移动手掌 = 环视　｜　五指聚拢 = 返回'
+        : '移动准星 = 环视　｜　点击 / 右键 / Esc = 返回'
     );
   } else if (mode === 'hand') {
     if (lv === 0) setHint(overPlanet ? '捏合 → 选中土星' : '移动手掌，把准星对准土星');
@@ -964,8 +966,8 @@ function tick(now) {
     else if (lv === 2)
       setHint(
         armed
-          ? '张开 = 下潜　｜　聚拢 = 退回　｜　准星对准卫星捏合 = 进入'
-          : '捏合 = 解锁；准星对准卫星时直接进入'
+          ?'张开 = 下潜　｜　五指聚拢保持 = 退回'
+          : '先捏合一下 → 解锁下潜 / 退回'
       );
     else if (lv === 3)
       setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁退回（移动手掌可环视）');
@@ -973,7 +975,7 @@ function tick(now) {
   } else {
     if (lv === 0) setHint(overPlanet ? '点击 → 选中土星' : '移动准星，对准土星');
     else if (lv === 1) setHint('点土星 = 进入　｜　点卫星名 = 查看卫星　｜　右键 / Esc = 退回');
-    else if (lv === 2) setHint('点击卫星 = 进入　｜　点空白 = 下潜　｜　右键 / Esc = 退回');
+    else if (lv === 2) setHint('点空白 = 下潜　｜　右键 / Esc = 退回');
     else if (lv === 3) setHint('移动准星 = 环视　｜　右键 / Esc = 退回');
     else setHint('　');
   }
