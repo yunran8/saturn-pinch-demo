@@ -278,12 +278,15 @@ function buildMarks(marks) {
 let viewMode = 'space';
 let hoverMoon = null; // 鼠标悬停在哪颗卫星上（悬停时冻结环视）
 let moonFrom = 'top'; // 卫星支线是从哪一层进去的：'closeup' 或 'top'
+let moonSel = null; // 近景层捏合选中的卫星：等张开手掌才真正进入
 let viewSwitching = false;
 
 const titanMoon = cardPlanet?.moons?.find((m) => m.hasSurface) ?? null;
 
 function applyView(next) {
   viewMode = next;
+  moonSel = null;
+  if (next === 'titan') armed = false; // 进土卫六要重新捏合解锁
   document.body.classList.toggle('surface', next !== 'space');
   document.body.classList.toggle('closeup', next === 'closeup');
   document.body.classList.toggle('top', next === 'top');
@@ -479,27 +482,60 @@ function doBack() {
 }
 
 function gestureAction(pose) {
-  // 土卫六地表：五指聚拢 = 返回云顶
+  /* 土卫六地表：和其他层一样的闸门——
+     先捏合解锁，再五指聚拢保持（准星上会显示百分比），才真的退回去。
+     以前这里是一握拳就退，没有解锁、也没有进度反馈。 */
   if (viewMode === 'titan') {
-    if (pose === 'fist') switchView(moonFrom);
+    const now = performance.now();
+    if (calibrating || !tracker.calib) return;
+    if (now < cmdLockUntil) return;
+    if (armed && now - armedAt > ARM_MS) armed = false;
+
+    if (pose === 'pinch') {
+      armed = true;
+      armedAt = now;
+      cmdLockUntil = now + 400;
+      toast('已解锁：五指聚拢保持 = 返回' + (moonFrom === 'closeup' ? '近景' : '云顶'), 2200);
+      return;
+    }
+    if (pose === 'fist' && armed) {
+      armed = false;
+      cmdLockUntil = now + 500;
+      switchView(moonFrom);
+      return;
+    }
     return;
   }
 
-  // 近景：准星对准卫星时，捏合 = 进入那颗卫星；对准土星本体 = 进入下一层
+  // 近景：捏合 = 选中（卫星 / 土星本体），张开手掌才真的进入
   if (viewMode === 'closeup' && pose === 'pinch') {
     const px = cur.x * view.w;
     const py = cur.y * view.h;
     const m = moonNear(px, py, 95);
     if (m) {
-      openMoon(m);
-      cmdLockUntil = performance.now() + 600;
+      moonSel = m;
+      armed = true;
+      armedAt = performance.now();
+      cmdLockUntil = performance.now() + 400;
+      toast('已选中 ' + m.name + '：张开手掌进入', 2200);
       return;
     }
     if (surface.hitTest(px, py).hit) {
+      moonSel = null;
       doOpen();
       cmdLockUntil = performance.now() + 700;
       return;
     }
+  }
+
+  // 近景：张开手掌 → 进入刚才选中的卫星
+  if (viewMode === 'closeup' && pose === 'open' && armed && moonSel) {
+    const m = moonSel;
+    moonSel = null;
+    armed = false;
+    cmdLockUntil = performance.now() + 600;
+    openMoon(m);
+    return;
   }
 
   const now = performance.now();
@@ -957,7 +993,7 @@ function tick(now) {
   if (viewMode === 'titan') {
     setHint(
       mode === 'hand'
-        ? '移动手掌 = 环视　｜　五指聚拢 = 返回'
+        ? '移动手掌 = 环视　｜　捏合解锁 → 五指聚拢保持 = 返回'
         : '移动准星 = 环视　｜　点击 / 右键 / Esc = 返回'
     );
   } else if (mode === 'hand') {
