@@ -914,9 +914,13 @@ export class SurfaceScene {
     this.renderer.render(this.quadScene, this.quadCam);
   }
 
-  /** 用同一套后期渲染任意场景（云顶场景共用这个 renderer 和后期链） */
-  renderExternal(scene, camera) {
-    this._renderPost(scene, camera);
+  /**
+   * 用同一套后期渲染任意场景（云顶 / 水星近景共用这个 renderer 和后期链）。
+   * sunDir 是"从星体指向太阳"的世界方向：太阳光束要从各自场景的太阳位置射出来，
+   * 不传就沿用土星近景的方向。
+   */
+  renderExternal(scene, camera, sunDir = SUN_DIR) {
+    this._renderPost(scene, camera, sunDir);
   }
 
   /**
@@ -945,7 +949,7 @@ export class SurfaceScene {
     if (dirty) this.resize();
   }
 
-  _renderPost(scene = this.scene, camera = this.camera) {
+  _renderPost(scene = this.scene, camera = this.camera, sunDir = SUN_DIR) {
     const r = this.renderer;
     const q = this.quality || { bloom: 0.35, godrays: true };
     const doBloom = q.bloom > 0.001;
@@ -978,7 +982,7 @@ export class SurfaceScene {
     u.uTime.value = this.t;
     u.uRes.value.set(this.rtScene.width, this.rtScene.height);
 
-    const sp = SUN_DIR.clone().multiplyScalar(STAR_R * 0.75).add(this.camera.position);
+    const sp = sunDir.clone().multiplyScalar(STAR_R * 0.75).add(this.camera.position);
     sp.project(this.camera);
     const onScreen = sp.z < 1 && Math.abs(sp.x) < 1.4 && Math.abs(sp.y) < 1.4;
     u.uSunScreen.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5);

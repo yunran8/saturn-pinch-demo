@@ -1,6 +1,10 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><title>hand.js selftest</title></head>
+<head><meta charset="utf-8"><title>hand.js selftest</title>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js" } }
+</script>
+</head>
 <body>
 <pre id="out">running…</pre>
 <script>
@@ -201,6 +205,48 @@ try {
     !!titanMoon && titanMoon.surfaceMarks.length >= 3 && titanMoon.surfaceMarks.length <= 5,
     `得到 ${titanMoon?.surfaceMarks?.length} 条`
   );
+
+  /* ---------------- 水星（第二颗可进入的行星） ---------------- */
+
+  const mercury = getPlanet('mercury');
+  assert('26 水星资料存在', !!mercury, 'getPlanet("mercury") 返回空');
+
+  const mFacts = mercury?.facts ?? [];
+  assert('27 水星知识卡是 3–5 条', mFacts.length >= 3 && mFacts.length <= 5, `得到 ${mFacts.length} 条`);
+  assert(
+    '28 水星每条知识字段齐全',
+    mFacts.length > 0 && mFacts.every((f) => f.label && f.value && f.note),
+    '有字段是空的'
+  );
+
+  // 数值必须能在 NASA NSSDCA 水星事实表里查到（别写成手估的整数）
+  const joined = mFacts.map((f) => `${f.value}${f.unit ?? ''}`).join(' ');
+  assert(
+    '29 水星关键数值对得上事实表',
+    joined.includes('4,879') && joined.includes('88.0') && joined.includes('58.6'),
+    `得到 ${joined}`
+  );
+
+  assert('30 水星没有卫星（卡片/近景都不该出现卫星入口）', !mercury?.moons, 'moons 不该有内容');
+
+  /* ---------------- 水星表面贴图合成（js/mercury-map.js） ----------------
+     这个模块是纯计算的，可以在这里跑小尺寸，守住"能出图、法线不是全平"。 */
+  try {
+    const { buildMercuryMaps } = await import('./js/mercury-map.js');
+    const maps = buildMercuryMaps({ size: 256, seed: 7, craterCount: 300 });
+    const n = maps.normal.image.data;
+    let flat = 0;
+    let sum = 0;
+    for (let i = 0; i < n.length; i += 4) {
+      sum += Math.abs(n[i] - 128) + Math.abs(n[i + 1] - 128);
+      if (n[i] === 128 && n[i + 1] === 128) flat++;
+    }
+    const ratio = flat / (n.length / 4);
+    assert('31 水星贴图能合成', maps.stats.W === 256 && n.length > 0, JSON.stringify(maps.stats));
+    assert('32 法线不是一张平贴图', ratio < 0.5 && sum > 0, `全平像素占 ${(ratio * 100).toFixed(1)}%`);
+  } catch (e) {
+    assert('31 水星贴图能合成', false, String(e && e.message ? e.message : e));
+  }
 } catch (e) {
   results.push('EXCEPTION ' + (e && e.stack ? e.stack : e));
 }

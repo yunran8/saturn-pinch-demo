@@ -5,6 +5,7 @@ import { BelowScene } from './below.js';
 import { TitanScene } from './titan.js';
 import { HandTracker, buildCalibration } from './hand.js';
 import { getPlanet } from './planets.js';
+import { MercuryScene } from './mercury.js';
 import { QualityController } from './quality.js';
 
 /* ============================================================
@@ -100,6 +101,17 @@ const below = new BelowScene(surface.renderer, els.surfaceCanvas);
 const titan = new TitanScene(surface.renderer, els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
 
+/* 水星近景：第一次选中水星时才建（要合成 2048×1024 的表面贴图，约 0.5 秒，
+   放在开场前会拖慢首屏）。和云顶一样共用 surface 的 renderer / 画布 / 后期链。 */
+let mercuryScene = null;
+function getMercury() {
+  if (!mercuryScene) {
+    mercuryScene = new MercuryScene(surface.renderer, els.surfaceCanvas, surface);
+    window.__demo && (window.__demo.mercury = mercuryScene);
+  }
+  return mercuryScene;
+}
+
 /* ---------------- 画质自适应 ----------------
    两个 renderer 由一份控制器统一调档：
    帧率低于 45 连续两秒 → 降一档；低于 25 立刻降；高于 57 连续八秒才升回去。
@@ -128,7 +140,18 @@ const quality = new QualityController({
 });
 els.qualityRow?.addEventListener('click', () => quality.cycle());
 
-window.__demo = { scene, surface, clouds, below, titan, tracker, quality, runCalibration, gestureAction };
+window.__demo = {
+  scene,
+  surface,
+  clouds,
+  below,
+  titan,
+  tracker,
+  quality,
+  runCalibration,
+  gestureAction,
+  getMercury,
+};
 // 云顶的渲染问题（着色器编译失败 / 后期不可用）直接弹到屏幕上，别只躺在 console 里
 surface.onError = (msg) => {
   console.error(msg);
@@ -143,6 +166,7 @@ const cur = { x: 0.5, y: 0.5 };
 
 let mode = 'none';
 let overPlanet = false;
+let overPlanetId = null;
 let lastHandAt = 0;
 let cmdLockUntil = 0;
 let firstFrameDone = false;
@@ -209,8 +233,10 @@ function setMode(next) {
 
 /* ---------------- 行星知识卡 ---------------- */
 
-// 现在只做了土星；以后扩成八大行星时，这里改成读取场景里被选中的那颗
+// 默认展示土星；在太阳系里点中别的行星时，卡片会换成那一颗
 const CARD_PLANET = 'saturn';
+
+let activePlanet = getPlanet(CARD_PLANET);
 
 function buildCard(planet) {
   els.cardNo.textContent = String(planet.order).padStart(2, '0');
@@ -259,8 +285,8 @@ function buildCard(planet) {
 let cardLevel = -2;
 let cardWasOn = false;
 function syncCard(level) {
-  // 进了土卫六地表 / 云顶 / 云下都要把土星资料卡收起来
-  const on = level === 1 && (viewMode === 'space' || viewMode === 'closeup');
+  // 进了土卫六地表 / 云顶 / 云下 / 水星近景都要把土星资料卡收起来
+  const on = level === 1 && (viewMode === 'space' || viewMode === 'closeup' || viewMode === 'mercury');
   if (level === cardLevel && on === cardWasOn) return;
   cardLevel = level;
   cardWasOn = on;
@@ -268,7 +294,7 @@ function syncCard(level) {
   els.card.setAttribute('aria-hidden', on ? 'false' : 'true');
 }
 
-const cardPlanet = getPlanet(CARD_PLANET);
+const cardPlanet = activePlanet;
 if (cardPlanet) buildCard(cardPlanet);
 if (cardPlanet) buildSkyMoons(cardPlanet);
 
@@ -322,9 +348,10 @@ function applyView(next) {
   quality.grace(1.2);
   viewMode = next;
   moonSel = null;
-  if (next === 'titan') armed = false; // 进土卫六要重新捏合解锁
+  if (next === 'titan' || next === 'mercury') armed = false; // 进下一层要重新捏合解锁
   document.body.classList.toggle('surface', next !== 'space');
-  document.body.classList.toggle('closeup', next === 'closeup');
+  document.body.classList.toggle('closeup', next === 'closeup' || next === 'mercury');
+  document.body.classList.toggle('mercury', next === 'mercury');
   document.body.classList.toggle('top', next === 'top');
   document.body.classList.toggle('below', next === 'below');
   document.body.classList.toggle('titan', next === 'titan');
@@ -341,6 +368,11 @@ function applyView(next) {
     surface.resize();
     surface.activate();
     buildMarks([]); // 这一层看的是星球资料卡，不挂云顶标注
+  } else if (next === 'mercury') {
+    const m = getMercury();
+    m.resize();
+    m.activate();
+    buildMarks([]);
   } else if (next === 'top') {
     clouds.resize();
     clouds.activate();
@@ -359,6 +391,7 @@ function applyView(next) {
 /** 当前该用哪个场景做投影（卫星位置 / 标注） */
 function activeScene() {
   if (viewMode === 'closeup') return surface;
+  if (viewMode === 'mercury') return mercuryScene;
   if (viewMode === 'top') return clouds;
   if (viewMode === 'below') return below;
   if (viewMode === 'titan') return titan;
@@ -368,7 +401,12 @@ function activeScene() {
 /* ---------------- 卫星入口 + 资料卡 ---------------- */
 
 function buildSkyMoons(planet) {
-  if (!planet?.moons) return;
+  // 没有卫星的行星（水星、金星）要把上一颗行星的标签清掉，
+  // 否则近景层会浮着土星那几颗卫星的名字
+  if (!planet?.moons) {
+    els.skyMoons.replaceChildren();
+    return;
+  }
   els.skyMoons.replaceChildren(
     ...planet.moons.map((m) => {
       const el = document.createElement('div');
@@ -494,10 +532,18 @@ function updateMarks(sceneRef) {  for (const el of els.marks.children) {
 
 function doSelect(source) {
   if (scene.settledLevel !== 0) return false;
-  if (!overPlanet) {
-    toast(source === 'mouse' ? '把准星放到土星上再点' : '先把手掌移到土星上再捏合', 1800);
+  if (!overPlanet || !overPlanetId) {
+    toast(source === 'mouse' ? '把准星放到一颗行星上再点' : '先把手掌移到行星上再捏合', 1800);
     return false;
   }
+  const p = getPlanet(overPlanetId);
+  if (p) {
+    activePlanet = p;
+    buildCard(p);
+    buildSkyMoons(p);
+    if (viewMode !== 'space') applyView('space');
+  }
+  scene.selectPlanet(overPlanetId);
   scene.goTo(1);
   return true;
 }
@@ -506,6 +552,8 @@ function doOpen() {
   const lv = scene.settledLevel;
   // 第 1 级（选中）→ 云顶；第 2 级（云顶）→ 云层之下
   if (lv !== 1 && lv !== 2) return false;
+  // 只做了一层的行星（水星）没有下一级
+  if (activePlanet && activePlanet.id !== 'saturn') return false;
   scene.goTo(lv + 1);
   return true;
 }
@@ -538,6 +586,30 @@ function gestureAction(pose) {
       armed = false;
       cmdLockUntil = now + 500;
       switchView(moonFrom);
+      return;
+    }
+    return;
+  }
+
+  // 水星近景：和土卫六地表同一套闸门——
+  // 先捏合解锁，再五指聚拢保持（准星上有百分比），才退回太阳系。
+  if (viewMode === 'mercury') {
+    const now = performance.now();
+    if (calibrating || !tracker.calib) return;
+    if (now < cmdLockUntil) return;
+    if (armed && now - armedAt > ARM_MS) armed = false;
+
+    if (pose === 'pinch') {
+      armed = true;
+      armedAt = now;
+      cmdLockUntil = now + 400;
+      toast('已解锁：五指聚拢保持 = 退回太阳系', 2200);
+      return;
+    }
+    if (pose === 'fist' && armed) {
+      armed = false;
+      cmdLockUntil = now + 500;
+      scene.goTo(0);
       return;
     }
     return;
@@ -587,7 +659,7 @@ function gestureAction(pose) {
       if (doSelect('hand')) {
         cmdLockUntil = now + 500;
         armed = false;
-        toast('已选中土星', 1200);
+        toast('已选中' + (activePlanet ? activePlanet.name : '行星'), 1200);
       }
     } else {
       armed = true;
@@ -607,7 +679,7 @@ function gestureAction(pose) {
 
   armed = false;
   cmdLockUntil = now + 500;
-  toast(pose === 'open' ? '进入土星' : '退回', 1000);
+  toast(pose === 'open' ? '进入' + (activePlanet ? activePlanet.name : '行星') : '退回', 1000);
 }
 
 tracker.onMove = (nx, ny) => {
@@ -639,9 +711,13 @@ window.addEventListener('pointerdown', (e) => {
   if (e.target.closest('#dossier')) return;
   if (e.target.closest('.sky-moon')) return;
 
-  // 土卫六地表：任意点击 = 返回云顶
+  // 土卫六地表 / 水星近景：任意点击 = 返回
   if (viewMode === 'titan') {
     switchView(moonFrom);
+    return;
+  }
+  if (viewMode === 'mercury') {
+    scene.goTo(0);
     return;
   }
 
@@ -653,7 +729,7 @@ window.addEventListener('pointerdown', (e) => {
       return;
     }
     if (surface.hitTest(e.clientX, e.clientY).hit) doOpen();
-    else toast('点土星 = 进入　｜　点卫星名 = 查看卫星', 1800);
+    else toast('点土星本体 = 进入　｜　点卫星名 = 查看卫星', 1800);
     return;
   }
 
@@ -893,7 +969,7 @@ els.startCam.addEventListener('click', async () => {
 els.startMouse.addEventListener('click', () => {
   els.intro.classList.add('gone');
   setMode('mouse');
-  toast('鼠标：点选土星 → 再点放大 → 右键退回', 3000);
+  toast('鼠标：点选行星 → 再点放大 → 右键退回', 3000);
 });
 
 els.modeBtn.addEventListener('click', async () => {
@@ -943,9 +1019,11 @@ function tick(now) {
   //   p ≈ 2  云顶
   //   p ≈ 3  云层之下
   let wantView = 'space';
+  // 土星走四级（近景 → 云顶 → 云下）；水星只有一层近景
+  const closeView = activePlanet && activePlanet.id === 'mercury' ? 'mercury' : 'closeup';
   if (scene.targetP >= 3) wantView = 'below';
-  else if (scene.targetP >= 2) wantView = scene.p > 1.75 ? 'top' : 'closeup';
-  else if (scene.targetP >= 1) wantView = scene.p > 0.55 ? 'closeup' : 'space';
+  else if (scene.targetP >= 2) wantView = scene.p > 1.75 ? 'top' : closeView;
+  else if (scene.targetP >= 1) wantView = scene.p > 0.55 ? closeView : 'space';
 
   // 土卫六是手动进入的支线：只有"层级真的变了"才把视图顶回去，
   // 否则刚点进去的那一帧就会被切走（表现就是"点不进去"）
@@ -977,15 +1055,21 @@ function tick(now) {
     below.look(cur.x, cur.y);
     below.update(dt);
     updateMarks(below);
+  } else if (viewMode === 'mercury') {
+    getMercury().look(cur.x, cur.y);
+    getMercury().update(dt);
   } else if (viewMode === 'titan') {
     titan.look(cur.x, cur.y);
     titan.update(dt);
     updateMarks(titan);
   }
 
-  const probe = scene.hitTest(px, py);
-  overPlanet = probe.hit && scene.settledLevel === 0;
-  const overSaturnCloseup = viewMode === 'closeup' && surface.hitTest(px, py).hit;
+  const probe = scene.pickPlanet(px, py);
+  overPlanet = !!probe.hit && scene.settledLevel === 0;
+  overPlanetId = overPlanet ? probe.id : null;
+  const overCloseupTarget =
+    (viewMode === 'closeup' && surface.hitTest(px, py).hit) ||
+    (viewMode === 'mercury' && !!mercuryScene && mercuryScene.hitTest(px, py).hit);
 
   const lv = scene.settledLevel;
   syncCard(lv);
@@ -995,7 +1079,7 @@ function tick(now) {
   els.reticle.classList.toggle('off', !reticleOn);
   els.reticle.classList.toggle('lost', mode === 'hand' && !handAlive);
   els.reticle.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
-  els.reticle.classList.toggle('hot', overPlanet || overSaturnCloseup);
+  els.reticle.classList.toggle('hot', overPlanet || overCloseupTarget);
   els.reticle.classList.toggle('armed', armed && mode === 'hand');
 
   // 握拳退回要按住，这里给进度反馈，避免"按了不知道有没有用"
@@ -1012,16 +1096,20 @@ function tick(now) {
           : '';
 
   // 标题
+  // 标题：土星走四级；别的行星目前只有一层近景
   const titles = [
     ['太阳系', 'SOLAR SYSTEM'],
-    ['土星 · 近景', 'SATURN CLOSE-UP'],
+    [activePlanet && activePlanet.id !== 'saturn' ? activePlanet.name + ' · 近景' : '土星 · 近景',
+      activePlanet && activePlanet.id !== 'saturn' ? activePlanet.en + ' CLOSE-UP' : 'SATURN CLOSE-UP'],
     ['土星 · 云顶', 'CLOUD TOPS'],
     ['土星 · 云下', 'UNDER THE CLOUDS'],
   ];
   const t =
     viewMode === 'titan'
       ? ['土卫六 · 地表', 'TITAN SURFACE']
-      : titles[lv >= 0 ? lv : scene.p < 0.5 ? 0 : scene.p < 1.5 ? 1 : scene.p < 2.5 ? 2 : 3];
+      : viewMode === 'mercury'
+        ? ['水星 · 近景', 'MERCURY CLOSE-UP']
+        : titles[lv >= 0 ? lv : scene.p < 0.5 ? 0 : scene.p < 1.5 ? 1 : scene.p < 2.5 ? 2 : 3];
   if (els.titleName.textContent !== t[0]) {
     els.titleName.textContent = t[0];
     els.titleEn.textContent = t[1];
@@ -1033,14 +1121,20 @@ function tick(now) {
   if (els.scaleSwitch.hidden !== hideScale) els.scaleSwitch.hidden = hideScale;
 
   // 提示
-  if (viewMode === 'titan') {
+  if (viewMode === 'mercury') {
+    setHint(
+      mode === 'hand'
+        ? '移动手掌 = 环视　｜　捏合解锁 → 五指聚拢保持 = 退回太阳系'
+        : '移动准星 = 环视　｜　点击 / 右键 / Esc = 退回太阳系'
+    );
+  } else if (viewMode === 'titan') {
     setHint(
       mode === 'hand'
         ? '移动手掌 = 环视　｜　捏合解锁 → 五指聚拢保持 = 返回'
         : '移动准星 = 环视　｜　点击 / 右键 / Esc = 返回'
     );
   } else if (mode === 'hand') {
-    if (lv === 0) setHint(overPlanet ? '捏合 → 选中土星' : '移动手掌，把准星对准土星');
+    if (lv === 0) setHint(overPlanet ? '捏合 → 选中' + (activePlanet ? activePlanet.name : '行星') : '移动手掌，把准星对准一颗行星');
     else if (lv === 1) setHint(armed ? '捏土星 / 张开 = 放大　｜　聚拢保持 = 退回' : '捏土星 = 放大｜捏卫星 = 查看（先捏一下解锁）');
     else if (lv === 2)
       setHint(
@@ -1052,7 +1146,7 @@ function tick(now) {
       setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁退回（移动手掌可环视）');
     else setHint('　');
   } else {
-    if (lv === 0) setHint(overPlanet ? '点击 → 选中土星' : '移动准星，对准土星');
+    if (lv === 0) setHint(overPlanet ? '点击 → 选中' + (activePlanet ? activePlanet.name : '行星') : '移动准星，对准一颗行星');
     else if (lv === 1) setHint('点土星 = 进入　｜　点卫星名 = 查看卫星　｜　右键 / Esc = 退回');
     else if (lv === 2) setHint('点空白 = 下潜　｜　右键 / Esc = 退回');
     else if (lv === 3) setHint('移动准星 = 环视　｜　右键 / Esc = 退回');
@@ -1123,6 +1217,21 @@ requestAnimationFrame(tick);
       scene.goTo(lv);
       scene.p = lv;
       scene.targetP = lv;
+    }, 500);
+  }
+
+  // 直接进水星近景（截图 / 调试用）
+  if (params.get('planet') === 'mercury') {
+    activePlanet = getPlanet('mercury');
+    if (activePlanet) {
+      buildCard(activePlanet);
+      buildSkyMoons(activePlanet);
+    }
+    setTimeout(() => {
+      scene.selectPlanet('mercury');
+      scene.goTo(1);
+      scene.p = 1;
+      scene.targetP = 1;
     }, 500);
   }
 

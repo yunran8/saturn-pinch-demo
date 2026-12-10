@@ -156,6 +156,12 @@ const FRAG = /* glsl */ `
     // 夜面留一点点
     col = mix(col * 0.16, col, day);
 
+    /* 视向补光：太阳系视角是"从外往内看"，内行星（水星、金星）永远只露夜面，
+       不补这一层它们就是两个纯黑的圆点——在概述层根本看不见，更点不到。
+       只落在夜面上，且按视角衰减，所以不会把晨昏线洗掉。 */
+    float viewFill = pow(clamp(dot(n, V), 0.0, 1.0), 1.6);
+    col += albedo * vec3(0.86, 0.90, 1.0) * viewFill * 0.14 * (1.0 - day);
+
     gl_FragColor = vec4(col, alpha * uFade);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

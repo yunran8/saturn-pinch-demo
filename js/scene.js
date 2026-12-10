@@ -269,6 +269,12 @@ export class SpaceScene {
 
     this.hover = false;
 
+    /* 当前要进哪颗行星：'saturn' 走原来的云顶/云下四级流程，
+       其它行星（目前是水星）走自己的一层近景。 */
+    this.selectId = 'saturn';
+    this.focusDist = CONFIG.focusDistance;
+    this.flyFrom = new THREE.Vector3();
+
     // 行星大小比例：false = 示意（放大过的小行星），true = 真实半径比例
     this.trueScale = false;
     this.scaleMix = 0;
@@ -737,6 +743,7 @@ export class SpaceScene {
         holder,
         mesh,
         mat,
+        key: def.key,
         r: def.r,
         angle: def.angle,
         size: def.size,
@@ -814,7 +821,8 @@ export class SpaceScene {
     const fwd = new THREE.Vector3(0, 0, -1)
       .applyQuaternion(this.camera.quaternion)
       .normalize();
-    this.frontPos.copy(this.frozenPos).addScaledVector(fwd, CONFIG.focusDistance);
+    // 小行星要飞得更近（focusDist 由 selectPlanet 按星体大小给）
+    this.frontPos.copy(this.frozenPos).addScaledVector(fwd, this.focusDist);
   }
 
   /** 当前停稳在第几级（动画途中返回 -1） */
@@ -874,7 +882,7 @@ export class SpaceScene {
       // 轨道姿态（B）
       this._orbitPose(this._camPosB, this._camQuatB);
 
-      // 冻结姿态（A）：p > 1 时沿视线继续推向土星
+      // 冻结姿态（A）：p > 1 时沿视线继续推向选中的星体
       const push = Math.max(0, this.p - 1) * (CONFIG.focusDistance - CONFIG.closeDistance);
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.frozenQuat).normalize();
       const posA = this._camPosA.copy(this.frozenPos).addScaledVector(fwd, push);
@@ -903,7 +911,18 @@ export class SpaceScene {
       this.camera.quaternion.copy(this._camQuatB).slerp(this._camQuatA, w);
 
       const k = easeInOutCubic(Math.min(1, this.p));
-      this.saturnGroup.position.lerpVectors(this.homePos, this.frontPos, k);
+      if (this.selectId === 'saturn') {
+        this.saturnGroup.position.lerpVectors(this.homePos, this.frontPos, k);
+      } else {
+        // 选的是别的行星：土星留在原位，那颗行星飞到镜头正前方
+        this.saturnGroup.position.copy(this.homePos);
+        const pl = this.planets.find((p) => p.key === this.selectId);
+        if (pl) {
+          pl.holder.position.lerpVectors(this.flyFrom, this.frontPos, k);
+          // 受光方向按它现在的位置算（太阳在原点）
+          pl.mat.uniforms.uSunDir.value.copy(pl.holder.position).normalize().negate();
+        }
+      }
     }
 
     // 自转：云带一直在流
@@ -925,14 +944,20 @@ export class SpaceScene {
       o.mat.opacity = o.base * (1 - dim * 0.88);
     }
 
-    // 选中之后，其他行星淡出，别和土星抢画面
+    // 选中之后，其他行星淡出，别和选中的那颗抢画面
     const planetFade = Math.max(0, 1 - dim * 2.4);
-    this.planetsGroup.visible = planetFade > 0.01;
-    for (const m of this.planetMats) {
-      if (m.uniforms && m.uniforms.uFade) m.uniforms.uFade.value = planetFade;
-      else m.opacity = planetFade;
+    this.planetsGroup.visible = planetFade > 0.01 || this.selectId !== 'saturn';
+    for (let i = 0; i < this.planets.length; i++) {
+      const pl = this.planets[i];
+      const f = pl.key === this.selectId ? 1 : planetFade;
+      if (pl.mat.uniforms && pl.mat.uniforms.uFade) pl.mat.uniforms.uFade.value = f;
+      else pl.mat.opacity = f;
     }
-    for (const h of this.planetHalos) h.opacity = (0.1 + 0.16 * this.scaleMixEased) * planetFade;
+    for (let i = 0; i < this.planetHalos.length; i++) {
+      const pl = this.planets[i];
+      const f = pl.key === this.selectId ? 1 : planetFade;
+      this.planetHalos[i].opacity = (0.1 + 0.16 * this.scaleMixEased) * f;
+    }
     // 太阳在示意尺度下离土星太近，凑近看会变成一堵墙，所以整段淡出
     const sunFade = Math.max(0, 1 - dim * 1.15);
     if (this.sunMat) {
@@ -993,6 +1018,66 @@ export class SpaceScene {
     const reach = p.radiusPx * 1.7 + 54;
     const d = Math.hypot(px - p.x, py - p.y);
     return { hit: p.visible && d < reach, cx: p.x, cy: p.y, dist: d, reach };
+  }
+
+  /* ---------- 选中哪颗行星 ---------- */
+
+  /** 选中一颗行星（'saturn' 或 PLANETS 里的 key）。要在 goTo(1) 之前调用。 */
+  selectPlanet(id) {
+    this.selectId = id === 'saturn' ? 'saturn' : id;
+    const pl = this.planets.find((p) => p.key === this.selectId);
+    if (this.selectId === 'saturn') {
+      this.focusDist = CONFIG.focusDistance;
+      this.flyFrom.copy(this.homePos);
+    } else if (pl) {
+      // 小行星得让它飞得更近，不然推进结束时它只是画面里的一个小点
+      this.focusDist = Math.max(1.8, pl.size * 8.0);
+      this.flyFrom.copy(pl.holder.position);
+    }
+    return this.selectId;
+  }
+
+  /** 某颗行星在屏幕上的中心与半径（CSS 像素） */
+  projectBody(id) {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    let world;
+    let radius;
+    if (id === 'saturn') {
+      world = new THREE.Vector3();
+      this.saturnGroup.getWorldPosition(world);
+      radius = CONFIG.saturnRadius * this.saturnGroup.scale.x;
+    } else {
+      const pl = this.planets.find((p) => p.key === id);
+      if (!pl) return { x: 0, y: 0, radiusPx: 0, visible: false };
+      world = new THREE.Vector3();
+      pl.holder.getWorldPosition(world);
+      radius = pl.size * pl.holder.scale.x;
+    }
+    const dist = this.camera.position.distanceTo(world);
+    const ndc = world.clone().project(this.camera);
+    const radiusPx = (radius / (dist * Math.tan(CONFIG.fov * 0.5 * DEG))) * (h * 0.5);
+    return {
+      x: (ndc.x * 0.5 + 0.5) * w,
+      y: (-ndc.y * 0.5 + 0.5) * h,
+      radiusPx,
+      visible: ndc.z < 1,
+    };
+  }
+
+  /** 准星附近最近的一颗可点行星（只在太阳系视角下用） */
+  pickPlanet(px, py) {
+    let best = null;
+    const ids = ['saturn', ...this.planets.map((p) => p.key)];
+    for (const id of ids) {
+      const p = this.projectBody(id);
+      if (!p.visible || p.radiusPx <= 0) continue;
+      const reach = p.radiusPx * 1.7 + (id === 'saturn' ? 54 : 40);
+      const d = Math.hypot(px - p.x, py - p.y);
+      if (d > reach) continue;
+      if (!best || d < best.dist) best = { id, hit: true, x: p.x, y: p.y, dist: d, reach };
+    }
+    return best ?? { hit: false, id: null, x: 0, y: 0, dist: Infinity, reach: 0 };
   }
 
   resize() {

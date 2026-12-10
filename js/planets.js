@@ -10,6 +10,50 @@
    ============================================================ */
 
 export const PLANETS = {
+  mercury: {
+    id: 'mercury',
+    order: 1,
+    ordinal: '第一颗',
+    name: '水星',
+    en: 'MERCURY',
+    kind: '类地行星',
+    distance: '距太阳 5,790 万公里',
+    facts: [
+      {
+        label: '赤道直径',
+        value: '4,879',
+        unit: 'km',
+        note: '太阳系最小的行星，比土卫六还小一圈（5,150 km）',
+      },
+      {
+        label: '公转周期',
+        value: '88.0',
+        unit: '天',
+        note: '地球上过完一个季度，它已经绕太阳跑完一整圈',
+      },
+      {
+        label: '自转周期',
+        value: '58.6',
+        unit: '天',
+        note: '自转 3 圈刚好公转 2 圈，这叫 3:2 自旋轨道共振',
+      },
+      {
+        label: '昼夜温度',
+        value: '−173 / 427',
+        unit: '°C',
+        note: '几乎没有大气保温，白天最热、夜里最冷，温差六百摄氏度',
+      },
+      {
+        label: '太阳辐照度',
+        value: '9,083',
+        unit: 'W/m²',
+        note: '是地球的 6.7 倍：看太阳比地球上大 2.6 倍、亮 6.7 倍',
+      },
+    ],
+    source: 'NASA NSSDCA',
+    sourceDate: '2024-01',
+  },
+
   saturn: {
     id: 'saturn',
     order: 6,
