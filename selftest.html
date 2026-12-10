@@ -232,8 +232,8 @@ try {
   /* ---------------- 水星表面贴图合成（js/mercury-map.js） ----------------
      这个模块是纯计算的，可以在这里跑小尺寸，守住"能出图、法线不是全平"。 */
   try {
-    const { buildMercuryMaps } = await import('./js/mercury-map.js');
-    const maps = buildMercuryMaps({ size: 256, seed: 7, craterCount: 300 });
+    const { buildSurfaceMap } = await import('./js/surface-map.js');
+    const maps = buildSurfaceMap({ ...{ kind: 'rocky', palette: { high: '#6d6a66', plain: '#595753', rim: '#9c988f', dark: '#3f3d3a' }, craterCount: 300, craterMaxKm: 330 }, rKm: 2440.5, size: 256, seed: 7 });
     const n = maps.normal.image.data;
     let flat = 0;
     let sum = 0;
@@ -242,11 +242,45 @@ try {
       if (n[i] === 128 && n[i + 1] === 128) flat++;
     }
     const ratio = flat / (n.length / 4);
-    assert('31 水星贴图能合成', maps.stats.W === 256 && n.length > 0, JSON.stringify(maps.stats));
+    assert('31 表面贴图能合成', maps.stats.W === 256 && n.length > 0, JSON.stringify(maps.stats));
     assert('32 法线不是一张平贴图', ratio < 0.5 && sum > 0, `全平像素占 ${(ratio * 100).toFixed(1)}%`);
   } catch (e) {
-    assert('31 水星贴图能合成', false, String(e && e.message ? e.message : e));
+    assert('31 表面贴图能合成', false, String(e && e.message ? e.message : e));
   }
+  /* ---------------- 其余六颗行星的资料卡（第三轮补全） ---------------- */
+
+  const SIX = {
+    venus: ['12,104', '464', '92'],
+    earth: ['12,756', '365.2', '15'],
+    mars: ['6,792', '24.6', '−65'],
+    jupiter: ['142,984', '9.9', '11.9'],
+    uranus: ['51,118', '97.8', '83.7'],
+    neptune: ['49,528', '163.7', '−200'],
+  };
+  let cardOk = 0;
+  const cardBad = [];
+  for (const [id, must] of Object.entries(SIX)) {
+    const pl = getPlanet(id);
+    const facts = pl?.facts ?? [];
+    const joined = facts.map((f) => `${f.value}${f.unit ?? ''}`).join(' ');
+    const ok =
+      !!pl &&
+      facts.length >= 3 &&
+      facts.length <= 5 &&
+      facts.every((f) => f.label && f.value && f.note) &&
+      must.every((m) => joined.includes(m));
+    if (ok) cardOk++;
+    else cardBad.push(`${id}(条数 ${facts.length})`);
+  }
+  assert('33 六颗行星资料卡齐全且数值对得上事实表', cardOk === 6, `不合格：${cardBad.join(' / ')}`);
+
+  const allOrders = PLANET_LIST.map((p) => p.order).sort((a, b) => a - b);
+  assert(
+    '34 八颗行星按 1–8 编号齐全',
+    allOrders.length === 8 && allOrders.every((o, i) => o === i + 1),
+    `得到 [${allOrders.join(',')}]`
+  );
+
 } catch (e) {
   results.push('EXCEPTION ' + (e && e.stack ? e.stack : e));
 }

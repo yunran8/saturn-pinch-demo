@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<title>水星近景 · 渲染实验室</title>
+<title>行星近景 · 渲染实验室</title>
 <style>
   html, body { margin: 0; height: 100%; background: #04060c; overflow: hidden; }
   canvas { display: block; width: 100%; height: 100%; }
@@ -16,14 +16,14 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud"><b>MERCURY · CLOSE-UP LAB</b><br /><span id="hudParams"></span></div>
+<div id="hud"><b>PLANET · CLOSE-UP LAB</b><br /><span id="hudParams"></span></div>
 
 <script type="importmap">
 { "imports": { "three": "../vendor/three/three.module.js" } }
 </script>
 <script type="module">
 /* ============================================================
-   水星近景的单独渲染实验页（不进主流程）
+   行星近景的单独渲染实验页（不进主流程）
 
    为什么这里要 new 一个 SurfaceScene：
      后期链（HDR → 泛光 → 太阳光束 → ACES → 调色/暗角/颗粒）只有那一份实现，
@@ -31,18 +31,13 @@
      这里只借它的 renderer + 后期，不调它的 update()，所以土星场景不会渲染。
 
    调试参数：
-     ?dist=3.9          机位到星心距离（单位 = 水星赤道半径）
-     ?az=0.42&lat=0.22  镜头方位
-     ?sun=0.60,0.34     太阳相对视线的方位/仰角偏移（弧度）
-     ?bump=1            法线强度（1 = 贴图里的真实坡度）
-     ?gain=2.2          阳光强度
+     ?planet=venus      要看的行星（mercury / venus / earth / mars / jupiter / uranus / neptune）
      ?nopost=1          绕过后期（排查黑屏/过曝）
    ============================================================ */
 import * as THREE from 'three';
 import { SurfaceScene } from '../js/surface.js';
-import { MercuryScene } from '../js/mercury.js';
+import { PlanetCloseup, PLANET_SETUP } from '../js/planetview.js';
 
-// 调试：把着色器报错 / 运行时异常收集起来，CDP 里能直接读
 window.__logs = [];
 const pushLog = (m) => {
   window.__logs.push(String(m).slice(0, 3000));
@@ -58,53 +53,25 @@ window.addEventListener('unhandledrejection', (e) => pushLog('rejection: ' + e.r
 
 const canvas = document.getElementById('c');
 const q = new URLSearchParams(location.search);
-const num = (k, d) => {
-  const v = q.get(k);
-  return v === null || v === '' || Number.isNaN(Number(v)) ? d : Number(v);
-};
-const pair = (k, d) => {
-  const v = q.get(k);
-  if (!v) return d;
-  const p = v.split(',').map(Number);
-  return [Number.isFinite(p[0]) ? p[0] : d[0], Number.isFinite(p[1]) ? p[1] : d[1]];
-};
-
-const R = 2440.5;
-// 只覆盖 URL 里真的给了的参数，其余一律用 MercuryScene 自己的默认值
-const opts = {};
-if (q.has('dist')) opts.camDist = num('dist', 3.9) * R;
-if (q.has('az')) opts.camAz = num('az', 0.42);
-if (q.has('lat')) opts.camLat = num('lat', 0.22);
-if (q.has('sun')) {
-  const [a, b] = pair('sun', [0, 0]);
-  opts.sunAz = a;
-  opts.sunLat = b;
-}
-if (q.has('bump')) opts.bump = num('bump', 1.0);
-if (q.has('gain')) opts.gain = num('gain', 2.2);
-if (q.get('nopost') === '1') {
-  // SurfaceScene 构造时会自己读 location.search 里的 nopost，这里只做兜底
-}
+const planetId = q.get('planet') ?? 'mercury';
+const setup = PLANET_SETUP[planetId];
 
 // 后期宿主：只借 renderer + renderExternal()
 const film = new SurfaceScene(canvas);
 if (q.get('nopost') === '1') film.noPost = true;
 
-const mercury = new MercuryScene(film.renderer, canvas, film, opts);
-window.__mercury = mercury; // 调试：CDP 里量太阳/星体在屏幕上的位置
+const closeup = new PlanetCloseup(film.renderer, canvas, film);
+closeup.setPlanet(planetId);
+window.__closeup = closeup;
 window.__film = film;
 
-document.getElementById('hudParams').textContent =
-  `dist ${(mercury.camDist / R).toFixed(2)}R` +
-  ` · az ${mercury.camAz.toFixed(2)} · lat ${mercury.camLat.toFixed(2)}` +
-  ` · sun ${mercury.SUN_DIR.x.toFixed(2)}, ${mercury.SUN_DIR.y.toFixed(2)}, ${mercury.SUN_DIR.z.toFixed(2)}` +
-  ` · bump ${mercury.planet.material.uniforms.uBump.value}` +
-  ` · gain ${mercury.planet.material.uniforms.uGain.value}` +
-  ` · map ${mercury.maps.stats.W}×${mercury.maps.stats.H} / ${mercury.maps.stats.craters} craters`;
+document.getElementById('hudParams').textContent = setup
+  ? `${planetId} · r=${setup.rKm} km · 相位 ${setup.phaseDeg}° · 倾角 ${setup.tiltDeg}°`
+  : `${planetId} 没有配置`;
 
 function layout() {
   film.resize();
-  mercury.resize();
+  closeup.resize();
 }
 window.addEventListener('resize', layout);
 layout();
@@ -115,14 +82,13 @@ function tick(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   try {
-    mercury.update(dt);
+    closeup.update(dt);
   } catch (e) {
     pushLog('update: ' + (e && e.message ? e.message : e));
   }
 }
 requestAnimationFrame(tick);
 
-// 给无头截图用：跑过一帧就标记 ready
 requestAnimationFrame(() => {
   requestAnimationFrame(() => {
     document.documentElement.dataset.ready = '1';
