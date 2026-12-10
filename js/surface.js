@@ -396,63 +396,6 @@ export class SurfaceScene {
     this.scene.add(this.deck);
   }
 
-  /* ---------------- 大气临边辉光 ---------------- */
-
-  _buildAtmosphere() {
-    const geo = new THREE.SphereGeometry(R_EQ + 70, 160, 96);
-    geo.translate(0, -R_EYE, 0);
-
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      depthTest: true,
-      blending: THREE.AdditiveBlending,
-      side: THREE.FrontSide,
-      uniforms: {
-        uSun: this.uSun,
-        uSunCol: this.uSunCol,
-        uHaze: this.uHaze,
-        uCenter: this.uCenter,
-      },
-      vertexShader: /* glsl */ `
-        varying vec3 vWorld;
-        varying vec3 vNormal;
-        void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorld = wp.xyz;
-          vNormal = normalize(mat3(modelMatrix) * normal);
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        precision highp float;
-        varying vec3 vWorld;
-        varying vec3 vNormal;
-        uniform vec3 uSun, uSunCol, uHaze, uCenter;
-
-        void main() {
-          vec3 n = normalize(vWorld - uCenter);
-          vec3 V = normalize(cameraPosition - vWorld);
-          vec3 L = normalize(uSun);
-
-          // 只有擦边的薄薄一圈亮：这是卡西尼影像里最标志性的 limb haze
-          float grazing = pow(1.0 - abs(dot(n, V)), 6.0);
-          float sunlit = 0.35 + 0.9 * pow(max(dot(n, L), 0.0), 1.5);
-          vec3 col = mix(uHaze, uSunCol, 0.35) * grazing * sunlit * 2.2;
-
-          gl_FragColor = vec4(col, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `,
-    });
-
-    this.atmo = new THREE.Mesh(geo, mat);
-    this.atmo.frustumCulled = false;
-    this.atmo.renderOrder = 1;
-    this.scene.add(this.atmo);
-  }
-
   /* ---------------- 环 ---------------- */
 
   _ringMaterial(inner, outer, opts = {}) {
