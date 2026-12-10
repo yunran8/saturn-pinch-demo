@@ -444,41 +444,194 @@ export class SpaceScene {
   /* ---------- 构建 ---------- */
 
   _buildStars() {
-    const layers = [
-      { count: 3200, size: 1.5, opacity: 0.72, spread: 1.0 },
-      { count: 260, size: 2.8, opacity: 0.9, spread: 0.9 },
-    ];
-    for (const L of layers) {
-      const pos = new Float32Array(L.count * 3);
-      const col = new Float32Array(L.count * 3);
-      for (let i = 0; i < L.count; i++) {
-        const r = 320 + Math.random() * 520;
-        const u = Math.random() * 2 - 1;
-        const phi = Math.random() * Math.PI * 2;
-        const s = Math.sqrt(1 - u * u);
-        pos[i * 3] = r * s * Math.cos(phi);
-        pos[i * 3 + 1] = r * u * L.spread;
-        pos[i * 3 + 2] = r * s * Math.sin(phi);
-        const t = 0.75 + Math.random() * 0.25;
-        col[i * 3] = t * (0.9 + Math.random() * 0.1);
-        col[i * 3 + 1] = t * (0.92 + Math.random() * 0.08);
-        col[i * 3 + 2] = t;
+    this._buildMilkyWay();
+
+    /* 银河带法线：天球上一个倾斜的大圆，星星向它聚集 */
+    const galN = new THREE.Vector3(0.34, 0.86, -0.38).normalize();
+
+    const N = 9000;
+    const pos = new Float32Array(N * 3);
+    const col = new Float32Array(N * 3);
+    const size = new Float32Array(N);
+
+    const tmp = new THREE.Vector3();
+    for (let i = 0; i < N; i++) {
+      // 球面均匀方向
+      const u = Math.random() * 2 - 1;
+      const phi = Math.random() * Math.PI * 2;
+      const s = Math.sqrt(1 - u * u);
+      tmp.set(s * Math.cos(phi), u, s * Math.sin(phi));
+
+      // 三成星星往银道面收，星带才看得出来
+      if (i % 10 < 3) {
+        const d = tmp.dot(galN);
+        tmp.addScaledVector(galN, -d * (1 - Math.random() * 0.35)).normalize();
       }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      const mat = new THREE.PointsMaterial({
-        size: L.size,
-        sizeAttenuation: false,
-        vertexColors: true,
-        transparent: true,
-        opacity: L.opacity,
-        depthWrite: false,
-      });
-      this.scene.add(new THREE.Points(geo, mat));
-      this.starMats.push({ mat, base: L.opacity, phase: Math.random() * Math.PI * 2 });
+
+      const r = 900 + Math.random() * 900;
+      pos[i * 3] = tmp.x * r;
+      pos[i * 3 + 1] = tmp.y * r;
+      pos[i * 3 + 2] = tmp.z * r;
+
+      // 色温：偏蓝的白 / 白 / 偏黄 / 偏橙（权重递减）
+      const t = Math.random();
+      let cr;
+      let cg;
+      let cb;
+      if (t < 0.22) {
+        cr = 0.62; cg = 0.76; cb = 1.0; // 蓝白（热星）
+      } else if (t < 0.72) {
+        cr = 1.0; cg = 0.98; cb = 0.94; // 白
+      } else if (t < 0.92) {
+        cr = 1.0; cg = 0.9; cb = 0.72; // 黄
+      } else {
+        cr = 1.0; cg = 0.66; cb = 0.42; // 橙（冷星）
+      }
+      const b = 0.55 + Math.pow(Math.random(), 2.0) * 1.05;
+      col[i * 3] = cr * b;
+      col[i * 3 + 1] = cg * b;
+      col[i * 3 + 2] = cb * b;
+
+      size[i] = 0.9 + Math.pow(Math.random(), 3.0) * 4.2;
     }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uOpacity: { value: 0.95 }, uTime: { value: 0 } },
+      vertexShader: /* glsl */ `
+        attribute float aSize;
+        varying vec3 vCol;
+        uniform float uTime;
+        void main() {
+          vCol = color;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * mv;
+          // 每颗星自己的大小 + 轻微闪烁
+          float tw = 0.86 + 0.14 * sin(uTime * 1.6 + position.x * 0.05);
+          gl_PointSize = aSize * tw;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying vec3 vCol;
+        uniform float uOpacity;
+        void main() {
+          vec2 d = gl_PointCoord - 0.5;
+          float r = length(d);
+          if (r > 0.5) discard;
+          float a = pow(1.0 - r * 2.0, 2.0);
+          gl_FragColor = vec4(vCol, a * uOpacity);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    mat.vertexColors = true;
+
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    pts.renderOrder = -2;
+    this.scene.add(pts);
+    this.starMats.push({ mat, base: 0.95, phase: Math.random() * Math.PI * 2, isPoints: true });
   }
+
+  /* 银河穹顶：一条倾斜的亮带 + 暗尘带 + 几团星云 */
+  _buildMilkyWay() {
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      depthTest: false,
+      fog: false,
+      uniforms: {
+        uGalN: { value: new THREE.Vector3(0.34, 0.86, -0.38).normalize() },
+        uTime: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying vec3 vDir;
+        uniform vec3 uGalN;
+        uniform float uTime;
+
+        float hash(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+        }
+        float fbm2(vec2 p) {
+          float s = 0.0, a = 0.5;
+          mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+          for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = rot * p * 2.03; a *= 0.5; }
+          return s;
+        }
+
+        void main() {
+          vec3 d = normalize(vDir);
+          float b = dot(d, uGalN);          // 到银道面的距离
+          float band = exp(-pow(b * 4.2, 2.0));
+          float halo = exp(-pow(b * 1.6, 2.0)) * 0.10;
+
+          // 沿银道面的团块结构（经度方向拉长）
+          vec2 sph = vec2(atan(d.z, d.x) * 1.5, asin(clamp(d.y, -1.0, 1.0)) * 7.0);
+          float clouds = fbm2(sph * 2.4 + 1.7);
+          float dust = fbm2(sph * 6.5 + 4.3);
+
+          // 暗尘带：银道面中间那条黑缝
+          float lane = exp(-pow((b - 0.015) * 16.0, 2.0)) * smoothstep(0.42, 0.78, dust);
+
+          vec3 cool = vec3(0.24, 0.36, 0.74);
+          vec3 warm = vec3(0.86, 0.84, 0.80);
+          float cl = pow(clamp(clouds, 0.0, 1.0), 1.8);
+          vec3 col = mix(cool, warm, cl) * (band * (0.18 + 1.35 * cl) + halo);
+          col *= 1.0 - 0.78 * lane;
+
+          // 几团星云（固定方向，淡淡的紫/青）
+          vec3 n1 = normalize(vec3(-0.62, 0.30, 0.72));
+          vec3 n2 = normalize(vec3(0.70, -0.22, 0.68));
+          vec3 n3 = normalize(vec3(0.10, 0.62, -0.78));
+          col += vec3(0.30, 0.16, 0.42) * pow(max(dot(d, n1), 0.0), 30.0) * 0.16;
+          col += vec3(0.06, 0.26, 0.32) * pow(max(dot(d, n2), 0.0), 38.0) * 0.14;
+          col += vec3(0.26, 0.20, 0.40) * pow(max(dot(d, n3), 0.0), 26.0) * 0.10;
+
+          // 星尘颗粒感：亮带里的细碎亮点
+          vec2 gp = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * 260.0;
+          float grain = step(0.9968, hash(floor(gp))) * band;
+          col += vec3(0.95, 0.97, 1.0) * grain * 0.55;
+
+          col *= 0.24;
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+
+    this.milkyWay = new THREE.Mesh(new THREE.SphereGeometry(4200, 64, 48), mat);
+    this.milkyWay.frustumCulled = false;
+    this.milkyWay.renderOrder = -10;
+    this.scene.add(this.milkyWay);
+  }
+
 
   _buildSun() {
     this.sun = new THREE.Mesh(
@@ -771,7 +924,9 @@ export class SpaceScene {
     const tNow = performance.now() * 0.001;
     const starDim = 1 - 0.45 * this.scaleMixEased;
     for (const s of this.starMats) {
-      s.mat.opacity = s.base * (0.9 + 0.1 * Math.sin(tNow * 1.6 + s.phase)) * starDim;
+      const v = s.base * (0.9 + 0.1 * Math.sin(tNow * 1.6 + s.phase)) * starDim;
+      if (s.isPoints && s.mat.uniforms) s.mat.uniforms.uOpacity.value = v;
+      else s.mat.opacity = v;
     }
 
     // 推进时压暗背景元素，让土星成为唯一主体
