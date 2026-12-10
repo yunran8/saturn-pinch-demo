@@ -58,15 +58,17 @@ const FRAG = /* glsl */ `
   uniform float uSpot;  // 大红斑强度
   uniform float uIce;   // 极冠强度
   uniform float uTime;
+  uniform float uFade;
 
   ${NOISE_GLSL}
 
   void main() {
     vec3 n = normalize(vNormalW);
+    vec3 nL = normalize(vLocalN);
     vec3 V = normalize(cameraPosition - vPosW);
     vec3 L = normalize(uSunDir);
 
-    float lat = asin(clamp(n.y, -1.0, 1.0));
+    float lat = asin(clamp(nL.y, -1.0, 1.0));
     float ndl = dot(n, L);
     float mu = clamp(dot(n, V), 0.0, 1.0);
 
@@ -76,37 +78,36 @@ const FRAG = /* glsl */ `
 
     if (uStyle < 0.5) {
       /* 岩石星：大尺度明暗 + 暗色海 + 撞击坑 + 极冠 */
-      float base = fbm3(n * uNoiseScale);
-      float maria = smoothstep(0.42, 0.62, fbm3(n * uNoiseScale * 0.55 + 11.0));
-      float craters = ridged3(n * uNoiseScale * 3.6);
+      float base = fbm3(nL * uNoiseScale);
+      float maria = smoothstep(0.42, 0.62, fbm3(nL * uNoiseScale * 0.55 + 11.0));
+      float craters = ridged3(nL * uNoiseScale * 3.6);
       float shade = 0.76 + base * 0.42 + (craters - 0.5) * 0.30;
       shade += maria * 0.18;
       albedo = mix(uColB, uColA, clamp(shade, 0.0, 1.0));
       // 暗色区域（火星的 Syrtis Major 那种）
-      albedo *= 1.0 - 0.22 * smoothstep(0.52, 0.72, fbm3(n * 1.7 + 4.3));
+      albedo *= 1.0 - 0.22 * smoothstep(0.52, 0.72, fbm3(nL * 1.7 + 4.3));
       // 极冠（两极更亮）
-      float cap = smoothstep(0.72, 0.95, abs(n.y)) * uIce;
+      float cap = smoothstep(0.72, 0.95, abs(nL.y)) * uIce;
       albedo = mix(albedo, uColC, cap);
     } else if (uStyle < 1.5) {
       /* 地球型：海陆 + 云 + 海洋高光 */
-      float land = fbm3(n * uNoiseScale);
+      float land = fbm3(nL * uNoiseScale);
       float cont = smoothstep(0.52, 0.585, land);
 
       // 生物群区：赤道偏深绿、中纬偏黄褐（沙漠）、高纬偏灰
-      float lat = asin(clamp(n.y, -1.0, 1.0));
       float desert = smoothstep(0.18, 0.42, abs(lat)) * (1.0 - smoothstep(0.55, 0.8, abs(lat)));
       vec3 landCol = mix(uColA, vec3(0.72, 0.60, 0.38), desert * 0.85);
       landCol = mix(landCol, vec3(0.36, 0.34, 0.30), smoothstep(0.62, 0.9, abs(lat)));
       albedo = mix(uColB, landCol, cont);
 
       // 云：两层不同尺度，边缘更碎
-      vec3 cp1 = n * uNoiseScale * 2.1 + vec3(uTime * 0.005, 0.0, uTime * 0.002);
-      vec3 cp2 = n * uNoiseScale * 6.5 + vec3(uTime * 0.012, 1.0, 0.0);
+      vec3 cp1 = nL * uNoiseScale * 2.1 + vec3(uTime * 0.005, 0.0, uTime * 0.002);
+      vec3 cp2 = nL * uNoiseScale * 6.5 + vec3(uTime * 0.012, 1.0, 0.0);
       float cloud = smoothstep(0.55, 0.78, fbm3(cp1) * 0.75 + fbm3(cp2) * 0.5);
       albedo = mix(albedo, vec3(0.96, 0.97, 1.0), cloud * 0.9);
 
       // 极冠
-      float cap = smoothstep(0.78, 0.97, abs(n.y)) * uIce;
+      float cap = smoothstep(0.78, 0.97, abs(nL.y)) * uIce;
       albedo = mix(albedo, vec3(0.95, 0.97, 1.0), cap);
 
       // 海洋镜面（只有海区有）
@@ -115,8 +116,8 @@ const FRAG = /* glsl */ `
     } else {
       /* 气态：纬向云带 + 湍流 + 涡旋 */
       // 两层湍流：大尺度把带揉弯，高频让带边缘起毛
-      float turb = fbm3(n * uNoiseScale * 1.7) - 0.5;
-      float turb2 = fbm3(n * uNoiseScale * 5.5 + 2.3) - 0.5;
+      float turb = fbm3(nL * uNoiseScale * 1.7) - 0.5;
+      float turb2 = fbm3(nL * uNoiseScale * 5.5 + 2.3) - 0.5;
       float w = lat * uBandFreq + turb * 3.4 + turb2 * 0.9;
       float bands = sin(w);
       float s = smoothstep(0.10, 0.90, bands * 0.5 + 0.5);
@@ -127,19 +128,20 @@ const FRAG = /* glsl */ `
       // 大红斑：木星那只，纬度固定、经度固定
       if (uSpot > 0.001) {
         vec3 spotDir = normalize(vec3(0.30, -0.16, 0.94));
-        float d = distance(normalize(vLocalN), spotDir);
+        float d = distance(nL, spotDir);
         float oval = smoothstep(0.30, 0.17, d);
         albedo = mix(albedo, uColC, oval * uSpot);
       }
 
       // 极区略偏色
-      float pole = smoothstep(0.55, 1.0, abs(n.y));
+      float pole = smoothstep(0.55, 1.0, abs(nL.y));
       albedo = mix(albedo, uColB * 1.05, pole * 0.35);
     }
 
-    // 昼夜：土星环系/行星都没有大气时晨昏线是硬的，这里给一点点柔化
-    float day = smoothstep(-0.08, 0.22, ndl);
-    vec3 col = albedo * (uSunCol * max(ndl, 0.0) * 1.55 + vec3(0.012, 0.014, 0.020));
+    // 昼夜：晨昏线柔一点，夜面留一层很弱的"星空补光"，否则半边全黑像贴片
+    float day = smoothstep(-0.16, 0.34, ndl);
+    vec3 ambient = vec3(0.055, 0.065, 0.095) * (0.35 + 0.65 * mu);
+    vec3 col = albedo * (uSunCol * max(ndl, 0.0) * 1.55 + ambient);
 
     // 临边变暗：球面上越靠边，视线穿过的大气/表面越斜
     float limb = mix(0.55, 1.0, pow(mu, 0.55));
@@ -152,9 +154,9 @@ const FRAG = /* glsl */ `
     col += uSunCol * spec * day;
 
     // 夜面留一点点
-    col = mix(col * 0.03, col, day);
+    col = mix(col * 0.16, col, day);
 
-    gl_FragColor = vec4(col, alpha);
+    gl_FragColor = vec4(col, alpha * uFade);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -253,10 +255,12 @@ export function createPlanetMaterial(def, opts = {}) {
       uSpot: { value: spot },
       uIce: { value: ice },
       uTime: { value: 0 },
+      uFade: { value: 1 },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,
   });
   mat.toneMapped = true;
+  mat.transparent = true;
   return mat;
 }
