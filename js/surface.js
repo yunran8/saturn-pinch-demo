@@ -215,7 +215,7 @@ export class SurfaceScene {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
 
@@ -405,7 +405,7 @@ export class SurfaceScene {
         float fbm2(vec2 p) {
           float s = 0.0, a = 0.5;
           mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-          for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = rot * p * 2.03; a *= 0.5; }
+          for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = rot * p * 2.03; a *= 0.5; }
           return s;
         }
 
