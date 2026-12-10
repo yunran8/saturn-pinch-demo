@@ -61,6 +61,19 @@
   a.primary em { font-style: normal; font: 500 11px/1 ui-monospace, Consolas, monospace; opacity: .6; letter-spacing: .12em; }
 
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .moons { display: grid; gap: 8px; }
+  .mrow {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  }
+  .mrow b { flex: 0 0 62px; font-size: 12.5px; color: var(--dim); font-weight: 600; }
+  .mrow a {
+    text-decoration: none; color: var(--ink); font-size: 13px;
+    padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.024); transition: border-color .16s, background .16s;
+  }
+  .mrow a:hover { border-color: rgba(240,201,135,.55); background: rgba(240,201,135,.1); }
+
   footer { margin-top: 44px; color: var(--faint); font-size: 12px; line-height: 1.9; }
   footer b { color: var(--dim); font-weight: 600; }
   kbd {
@@ -124,16 +137,18 @@
   </section>
 
   <section>
-    <h2>卫星地表 · 落下去看</h2>
-    <div class="grid g4">
-      <a class="card" href="./?ground=moon&auto=mouse"><b>月球</b><span>黑天满天星，天上挂着地球</span></a>
-      <a class="card" href="./?ground=io&auto=mouse"><b>木卫一</b><span>硫磺平原，木星占满天空</span></a>
-      <a class="card" href="./?ground=europa&auto=mouse"><b>木卫二</b><span>冰裂纹，木星挂在天上</span></a>
-      <a class="card" href="./?ground=triton&auto=mouse"><b>海卫一</b><span>−235 °C 氮冰原</span></a>
-      <a class="card" href="./?moon=titan&auto=mouse"><b>土卫六</b><span>甲烷湖 + 橙色氮大气</span></a>
+    <h2>卫星地表 · 18 颗都能落下去</h2>
+    <div class="moons">
+      <div class="mrow"><b>地球</b><a href="./?ground=moon&auto=mouse">月球</a></div>
+      <div class="mrow"><b>火星</b><a href="./?ground=phobos&auto=mouse">火卫一</a><a href="./?ground=deimos&auto=mouse">火卫二</a></div>
+      <div class="mrow"><b>木星</b><a href="./?ground=io&auto=mouse">木卫一</a><a href="./?ground=europa&auto=mouse">木卫二</a><a href="./?ground=ganymede&auto=mouse">木卫三</a><a href="./?ground=callisto&auto=mouse">木卫四</a></div>
+      <div class="mrow"><b>土星</b><a href="./?moon=titan&auto=mouse">土卫六</a><a href="./?ground=enceladus&auto=mouse">土卫二</a><a href="./?ground=mimas&auto=mouse">土卫一</a><a href="./?ground=iapetus&auto=mouse">土卫八</a></div>
+      <div class="mrow"><b>天王星</b><a href="./?ground=titania&auto=mouse">天卫三</a><a href="./?ground=miranda&auto=mouse">天卫五</a><a href="./?ground=ariel&auto=mouse">天卫一</a><a href="./?ground=oberon&auto=mouse">天卫四</a></div>
+      <div class="mrow"><b>海王星</b><a href="./?ground=triton&auto=mouse">海卫一</a><a href="./?ground=proteus&auto=mouse">海卫八</a><a href="./?ground=nereid&auto=mouse">海卫二</a></div>
     </div>
-    <p class="lead" style="margin-top:12px;color:var(--faint);font-size:12.5px">
-      其余卫星（火星的两颗、木卫三/四、天卫三/五/一/四、海卫八/二）在各自行星的近景层里点名字看资料卡。
+    <p class="lead" style="margin-top:14px;color:var(--faint);font-size:12.5px">
+      每颗都是第一人称地表：黑天 + 满天星，抬头能看见母行星（火卫一看火星占掉半片天，土卫二看土星和环）。
+      想按"从行星一路钻下去"的顺序体验，走上面「行星近景」里的卡片，点天上的卫星名字也能进。
     </p>
   </section>
 

@@ -378,24 +378,35 @@ export class GroundScene {
     );
     this.scene.add(mesh);
 
-    // 环（土星挂在土卫六天空的那种）：一个薄薄的环面
+    /* 环（土星的卫星抬头就能看见）：几道同心环带。
+       关键是要开 depthTest —— 否则整个环面会画在行星前面，看起来像贴了张灰纸。
+       行星是不透明的、先渲染，所以被挡住的半圈会被正常遮掉。 */
     if (b.rings) {
-      const inner = r * 1.35;
-      const outer = r * 2.25;
-      const rg = new THREE.RingGeometry(inner, outer, 128, 1);
-      const rm = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(b.rings),
-        transparent: true,
-        opacity: 0.45,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const ring = new THREE.Mesh(rg, rm);
-      ring.position.copy(mesh.position);
-      ring.rotation.set(-1.2, b.az ?? 0, 0.25);
-      ring.frustumCulled = false;
-      this.scene.add(ring);
+      const bands = [
+        { i: 1.34, o: 1.62, a: 0.55 },
+        { i: 1.66, o: 1.98, a: 0.4 },
+        { i: 2.02, o: 2.34, a: 0.22 },
+      ];
+      for (const band of bands) {
+        const rg = new THREE.RingGeometry(r * band.i, r * band.o, 160, 1);
+        const rm = new THREE.MeshBasicMaterial({
+          color: new THREE.Color(b.rings),
+          transparent: true,
+          opacity: band.a,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          depthTest: true,
+          blending: THREE.AdditiveBlending,
+          fog: false,
+        });
+        const ring = new THREE.Mesh(rg, rm);
+        ring.position.copy(mesh.position);
+        // 环面相对视线倾斜，看到它"套"在行星腰上
+        ring.rotation.set(-1.35, b.az ?? 0, 0.3);
+        ring.renderOrder = 2;
+        ring.frustumCulled = false;
+        this.scene.add(ring);
+      }
     }
   }
 

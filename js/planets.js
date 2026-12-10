@@ -217,7 +217,7 @@ export const PLANETS = {
         radius: '11 km',
         period: '7.66 小时',
         one: '离火星表面只有 6,000 km，比任何卫星都近，正被潮汐一点点拉下来',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['平均半径', '11 km'],
           ['轨道周期', '7.66 小时'],
@@ -232,7 +232,7 @@ export const PLANETS = {
         radius: '6.2 km',
         period: '1.26 天',
         one: '火星的另一颗小卫星，表面被细尘盖住，看起来比火卫一光滑',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['平均半径', '6.2 km'],
           ['轨道周期', '1.26 天'],
@@ -338,7 +338,7 @@ export const PLANETS = {
         radius: '2,634 km',
         period: '7.15 天',
         one: '太阳系最大的卫星，比水星还大，也是唯一有自己磁场的卫星',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['半径', '2,634 km'],
           ['轨道周期', '7.15 天'],
@@ -353,7 +353,7 @@ export const PLANETS = {
         radius: '2,410 km',
         period: '16.7 天',
         one: '太阳系撞击坑最密的天体之一，表面四十亿年几乎没变过',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['半径', '2,410 km'],
           ['轨道周期', '16.7 天'],
@@ -414,7 +414,7 @@ export const PLANETS = {
         radius: '788 km',
         period: '8.71 天',
         one: '天王星最大的卫星，表面有一道道巨大的断层崖',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['半径', '788 km'],
           ['轨道周期', '8.71 天'],
@@ -428,7 +428,7 @@ export const PLANETS = {
         radius: '236 km',
         period: '1.41 天',
         one: '那张"拼起来"的脸：20 km 高的悬崖，太阳系最高的已知陡壁',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['半径', '236 km'],
           ['轨道周期', '1.41 天'],
@@ -443,7 +443,7 @@ export const PLANETS = {
         radius: '579 km',
         period: '2.52 天',
         one: '天王星卫星里最亮的一颗，表面有大量流冰留下的沟槽',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['半径', '579 km'],
           ['轨道周期', '2.52 天'],
@@ -457,7 +457,7 @@ export const PLANETS = {
         radius: '761 km',
         period: '13.5 天',
         one: '天王星最外侧的大卫星，坑底有暗色物质',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['半径', '761 km'],
           ['轨道周期', '13.5 天'],
@@ -539,7 +539,7 @@ export const PLANETS = {
         radius: '210 km',
         period: '1.12 天',
         one: '形状像个不规则的土豆，已经大到快被自己的引力揉圆了',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['平均半径', '210 km'],
           ['轨道周期', '1.12 天'],
@@ -553,7 +553,7 @@ export const PLANETS = {
         radius: '170 km',
         period: '360 天',
         one: '轨道偏心率 0.75，是太阳系里最"扁"的卫星轨道之一',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['平均半径', '170 km'],
           ['轨道周期', '360 天'],
@@ -670,7 +670,7 @@ export const PLANETS = {
         radius: '252 km',
         period: '1.37 天',
         one: '南极裂缝喷出水汽与冰粒，喂出了土星的 E 环',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['半径', '252 km'],
           ['轨道周期', '1.37 天'],
@@ -686,7 +686,7 @@ export const PLANETS = {
         radius: '198 km',
         period: '0.94 天',
         one: '赫歇尔陨石坑占了它直径的三分之一，看上去像"死星"',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['半径', '约 198 km'],
           ['轨道周期', '0.94 天'],
@@ -701,7 +701,7 @@ export const PLANETS = {
         radius: '735 km',
         period: '79.3 天',
         one: '两个半球一黑一白，赤道上还有一道 13 km 高的山脊',
-        hasSurface: false,
+        hasSurface: true,
         facts: [
           ['半径', '约 735 km'],
           ['轨道周期', '79.3 天'],

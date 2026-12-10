@@ -368,4 +368,180 @@ export const MOON_SKY = {
   triton: { lon: 0.6, lat: 0.3, r: 0.0, size: 0.040 },
   titania: { lon: 0.44, lat: 0.44, r: 0.0, size: 0.024 },
   miranda: { lon: 0.8, lat: 0.18, r: 0.0, size: 0.018 },
+  ariel: { lon: 0.56, lat: 0.2, r: 0.0, size: 0.02 },
+  oberon: { lon: 0.9, lat: 0.3, r: 0.0, size: 0.022 },
+  enceladus: { lon: 0.5, lat: 0.34, r: 0.0, size: 0.024 },
+  mimas: { lon: 0.7, lat: 0.15, r: 0.0, size: 0.02 },
+  iapetus: { lon: 0.86, lat: 0.46, r: 0.0, size: 0.026 },
+  proteus: { lon: 0.5, lat: 0.42, r: 0.0, size: 0.018 },
+  nereid: { lon: 0.8, lat: 0.12, r: 0.0, size: 0.014 },
 };
+
+/* ---------------- 其余卫星的地表（都是无大气的黑天 + 满天星） ---------------- */
+
+/* 无大气天体共用的天空：黑、星多、地平线一点点尘霾 */
+const AIRLESS = {
+  typeIndex: GROUND_TYPES.craters,
+  sunEl: 0.42,
+  sunAz: 2.1,
+  sunColor: '#fffaf2',
+  sunGlow: 0.65,
+  skyZenith: '#01020a',
+  skyHorizon: '#0d0f16',
+  haze: '#0b0d13',
+  hazeBand: 0.07,
+  stars: 0.65,
+  rough: 1.2,
+  fogDensity: 0.00025,
+  eye: 1.7,
+};
+
+export const MOON_GROUND_EXTRA = {
+  /* ---- 火星的两颗小卫星：火星占满天空 ---- */
+  phobos: {
+    ...AIRLESS,
+    name: '火卫一 · 地表',
+    palette: ['#6b6259', '#8a8074', '#3d3833'],
+    ridge: true, ridgeHeight: 0.02, ridgeColor: '#2a2622',
+    skyBodies: [
+      { angularDeg: 40, az: 0.1, el: 0.3, colorA: '#b06a42', colorB: '#63381f', bands: 0, gain: 1.15 },
+    ],
+  },
+  deimos: {
+    ...AIRLESS,
+    name: '火卫二 · 地表',
+    palette: ['#7a736a', '#94908a', '#4a463f'],
+    skyBodies: [
+      { angularDeg: 15, az: -0.2, el: 0.36, colorA: '#b06a42', colorB: '#63381f', bands: 0, gain: 1.1 },
+    ],
+  },
+  /* ---- 木星的两颗伽利略卫星 ---- */
+  ganymede: {
+    ...AIRLESS,
+    name: '木卫三 · 地表',
+    palette: ['#8a857c', '#a8a29a', '#565049'],
+    rough: 1.0,
+    ridge: true, ridgeHeight: 0.03, ridgeColor: '#3e3a34',
+    skyBodies: [
+      { angularDeg: 7.6, az: 0.2, el: 0.4, colorA: '#e8dcc0', colorB: '#7a4a26', bands: 40, gain: 1.4 },
+    ],
+  },
+  callisto: {
+    ...AIRLESS,
+    name: '木卫四 · 地表',
+    palette: ['#5e5a54', '#7e786f', '#3a3732'],
+    rough: 1.3,
+    skyBodies: [
+      { angularDeg: 4.2, az: -0.1, el: 0.42, colorA: '#e8dcc0', colorB: '#7a4a26', bands: 40, gain: 1.35 },
+    ],
+  },
+  /* ---- 土星的冰卫星：土星和环占掉半个天空 ---- */
+  enceladus: {
+    ...AIRLESS,
+    typeIndex: GROUND_TYPES.ice,
+    name: '土卫二 · 地表',
+    palette: ['#e8eef4', '#fbfdff', '#9fb0bf'],
+    rough: 0.8,
+    sunColor: '#f4f8ff',
+    sunGlow: 0.5,
+    skyBodies: [
+      {
+        angularDeg: 24, az: 0.15, el: 0.34, colorA: '#e4d6b4', colorB: '#b09a72', bands: 30, gain: 1.2,
+        rings: '#e8dcc8',
+      },
+    ],
+  },
+  mimas: {
+    ...AIRLESS,
+    name: '土卫一 · 地表',
+    palette: ['#9a9a96', '#bab8b2', '#5e5c58'],
+    sunColor: '#f4f8ff',
+    sunGlow: 0.5,
+    skyBodies: [
+      {
+        angularDeg: 30, az: -0.2, el: 0.3, colorA: '#e4d6b4', colorB: '#b09a72', bands: 30, gain: 1.2,
+        rings: '#e8dcc8',
+      },
+    ],
+  },
+  iapetus: {
+    ...AIRLESS,
+    name: '土卫八 · 地表',
+    palette: ['#3a3835', '#6e6a64', '#1e1c1a'],
+    skyBodies: [
+      {
+        angularDeg: 2.2, az: 0.1, el: 0.45, colorA: '#e4d6b4', colorB: '#b09a72', bands: 24, gain: 1.3,
+        rings: '#e8dcc8',
+      },
+    ],
+  },
+  /* ---- 天王星的卫星 ---- */
+  titania: {
+    ...AIRLESS,
+    name: '天卫三 · 地表',
+    palette: ['#8a8a8e', '#a8a7ab', '#565559'],
+    sunColor: '#eaf6ff',
+    sunGlow: 0.4,
+    ridge: true, ridgeHeight: 0.035, ridgeColor: '#3a3a3e',
+    skyBodies: [
+      { angularDeg: 6.5, az: 0.2, el: 0.4, colorA: '#a8dce4', colorB: '#7fb0b6', bands: 22, gain: 1.0 },
+    ],
+  },
+  miranda: {
+    ...AIRLESS,
+    name: '天卫五 · 地表',
+    palette: ['#7e8288', '#a2a6ac', '#4e5156'],
+    ridge: true, ridgeHeight: 0.05, ridgeColor: '#33363a',
+    sunColor: '#eaf6ff',
+    sunGlow: 0.4,
+    skyBodies: [
+      { angularDeg: 18, az: -0.15, el: 0.36, colorA: '#a8dce4', colorB: '#7fb0b6', bands: 22, gain: 1.0 },
+    ],
+  },
+  ariel: {
+    ...AIRLESS,
+    typeIndex: GROUND_TYPES.ice,
+    name: '天卫一 · 地表',
+    palette: ['#a8acb0', '#c8ccd0', '#6e7276'],
+    rough: 0.9,
+    sunColor: '#eaf6ff',
+    sunGlow: 0.4,
+    skyBodies: [
+      { angularDeg: 15, az: 0.25, el: 0.32, colorA: '#a8dce4', colorB: '#7fb0b6', bands: 22, gain: 1.0 },
+    ],
+  },
+  oberon: {
+    ...AIRLESS,
+    name: '天卫四 · 地表',
+    palette: ['#6a6660', '#8a867e', '#3e3b37'],
+    sunColor: '#eaf6ff',
+    sunGlow: 0.4,
+    skyBodies: [
+      { angularDeg: 5, az: 0.05, el: 0.44, colorA: '#a8dce4', colorB: '#7fb0b6', bands: 22, gain: 1.0 },
+    ],
+  },
+  /* ---- 海王星的卫星 ---- */
+  proteus: {
+    ...AIRLESS,
+    name: '海卫八 · 地表',
+    palette: ['#4e5258', '#6a6e74', '#2e3136'],
+    sunColor: '#dfe8ff',
+    sunGlow: 0.3,
+    skyBodies: [
+      { angularDeg: 20, az: 0.2, el: 0.34, colorA: '#2c4f92', colorB: '#4a74b4', bands: 26, gain: 0.9 },
+    ],
+  },
+  nereid: {
+    ...AIRLESS,
+    name: '海卫二 · 地表',
+    palette: ['#5e5a56', '#7a7672', '#35322e'],
+    sunColor: '#dfe8ff',
+    sunGlow: 0.25,
+    skyBodies: [
+      { angularDeg: 2.5, az: -0.1, el: 0.46, colorA: '#2c4f92', colorB: '#4a74b4', bands: 26, gain: 0.9 },
+    ],
+  },
+};
+
+/* 合并进主表（放文件末尾合并，省得上面那张表被撑得很长） */
+Object.assign(GROUND_CFG, MOON_GROUND_EXTRA);
