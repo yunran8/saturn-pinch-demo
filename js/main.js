@@ -880,7 +880,7 @@ function tick(now) {
   const titles = [
     ['太阳系', 'SOLAR SYSTEM'],
     ['土星', 'SATURN'],
-    ['土星 · 云顶', 'CLOUD TOPS'],
+    ['土星 · 近景', 'SATURN CLOSE-UP'],
     ['土星 · 云下', 'UNDER THE CLOUDS'],
   ];
   const t =

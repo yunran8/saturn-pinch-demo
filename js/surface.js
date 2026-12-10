@@ -1,66 +1,60 @@
 import * as THREE from 'three';
 
 /* ============================================================
-   土星 · 云顶上方 200 km（第一人称）
+   土星 · 近景（太空视角）
 
    资料依据：NASA Saturn Facts / PDS Ring-Moon Systems Node / 卡西尼影像
    （资料包：07-产出与交付物\2026-12-10-土星第一人称渲染资料包）
 
    ── 这一版的物理底子 ────────────────────────────────────────
-   1) 1 单位 = 1 km。土星赤道半径 60,268 km，镜头在云顶上方 200 km，
-      所以半径 60,468 km。地平线俯角 = sqrt(2h/R) ≈ 4.67°：
-      云顶会弯成一道弧，不是一条直线。
-   2) 镜头在纬度约 1° 处：眼睛比环平面高 (R+h)·sin1° ≈ 1,055 km。
-      在这个高度，环不可能横跨天顶——它被压成一条**贴着地平线的光带**
-      （从遮挡它的地平线一直抬到 0° 视线高度）。想看到横跨天空的环，
-      得退到几十万公里外的太空，那是另一个镜头。
-   3) 太阳 13.8° 高。土星处太阳视直径 0.056°、辐照度 14.8 W/m²（地球的 1/92），
-      所以云顶是暗的，亮的是临边的散射光（limb haze）和被太阳照亮的环。
-   4) 环按真实半径画：C 74,658–92,000 / B 92,000–117,580 / 卡西尼缝 /
-      A 122,170–136,775 / F 140,180 / E 180,000–480,000（PDS Rings Node）。
-   5) 反照率采样卡西尼全球图：#fee9c3 / #e8d1a7 / #cfb89a。
+   1) 1 单位 = 1 km。土星赤道半径 60,268 km、极半径 54,364 km（扁率 9.8%），
+      所以星球必须是**椭球**，用球会一眼假。
+   2) 机位在土星中心外约 33 万 km、环平面上方约 19°：
+      星球张角 ~22°，环系（66,900–136,775 km）张角 ~50°，于是**环横跨整个画面**。
+      云顶上方（200 km 高度）永远做不到这个构图——那里的环被压成贴地平线的一条线。
+   3) 环按真实半径画：C 74,658–92,000 / B 92,000–117,580 / 卡西尼缝 117,580–122,170 /
+      A 122,170–136,775（恩克缝 133,424–133,800）/ F 140,180 / E 180,000–480,000。
+      透明度来自光学厚度：B 环最厚最亮，卡西尼缝几乎透明。
+   4) 两个影子都做了，这也是"像照片"的关键：
+      · **环影投在云顶**（rays from 云顶 → 太阳 穿过环平面时被环挡住）
+      · **土星影投在环上**（rays from 环 → 太阳 穿过土星本体时被挡住）
+   5) 太阳 13.8° 高、视直径 0.056°；辐照度 14.8 W/m²（地球的 1/92）。
 
    后期：线性 HDR → 泛光 → 太阳光束 → 电影调色 / 暗角 / 颗粒
    ============================================================ */
 
-const KM = 1;
-const R_EQ = 60268 * KM; // 赤道半径
-const ALT = 200 * KM; // 云顶上方高度
-const R_EYE = R_EQ + ALT; // 眼睛到地心的距离
-const LAT = 1.0 * (Math.PI / 180); // 观测点纬度：决定眼睛比环平面高多少
-const RING_PLANE_Y = -R_EYE * Math.sin(LAT); // 环平面在镜头下方多深（≈ −1055 km）
+const R_EQ = 60268; // 赤道半径
+const R_POL = 54364; // 极半径（扁率 9.8%）
+const FLAT = R_POL / R_EQ;
 
-const SUN_EL = 0.240; // 太阳高度角 ≈13.8°
-const SUN_AZ = 0.34;
-const SUN_DIR = new THREE.Vector3(
-  Math.sin(SUN_AZ) * Math.cos(SUN_EL),
-  Math.sin(SUN_EL),
-  -Math.cos(SUN_AZ) * Math.cos(SUN_EL)
-).normalize();
+const CAM_DIST = 250000; // 机位到土星中心
+const CAM_LAT = 0.30; // 环平面上方约 19°
+const CAM_AZ = 0.42;
 
-/* 环半径（km） */
-const RING = {
-  cIn: 74658,
-  cOut: 92000,
-  bOut: 117580,
-  cassOut: 122170,
-  aOut: 136775,
-  f: 140180,
-  eOut: 480000,
-};
+/* 太阳方向（世界坐标）：从右后方照过来，星球右侧受光、左侧进夜面 */
+const SUN_DIR = new THREE.Vector3(-0.45, 0.26, 0.85).normalize();
 
-const FAR = 4000000; // 4e6 km，够放下星空
-const STAR_R = 3000000;
+/* 环半径 */
+const R_DRING_IN = 66900;
+const R_C = 74658;
+const R_B = 117580;
+const R_CASS = 122170;
+const R_A = 136775;
+const R_F = 140180;
+const R_E_IN = 180000;
+const R_E_OUT = 480000;
 
-/* 采样自卡西尼全球图 */
+const FAR = 8000000;
+const STAR_R = 6000000;
+
 const C = {
   hi: '#fee9c3',
   mid: '#e8d1a7',
   belt: '#cdb391',
   haze: '#f3d6a6',
   sun: '#fff3da',
-  ring: '#e6ddcd',
-  ringDark: '#a99f8e',
+  ring: '#e8dfcd',
+  ringDark: '#8f8574',
 };
 
 /* ---------------- 噪声 ---------------- */
@@ -104,8 +98,8 @@ function makeGlowTexture(size = 256) {
   const ctx = cv.getContext('2d');
   const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
   g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.18, 'rgba(255,246,228,0.55)');
-  g.addColorStop(0.45, 'rgba(255,230,190,0.12)');
+  g.addColorStop(0.16, 'rgba(255,246,228,0.5)');
+  g.addColorStop(0.42, 'rgba(255,230,190,0.10)');
   g.addColorStop(1, 'rgba(255,214,160,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, S, S);
@@ -122,8 +116,8 @@ function makeMoonTexture() {
   const ctx = cv.getContext('2d');
   const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
   g.addColorStop(0, 'rgba(255,251,240,1)');
-  g.addColorStop(0.44, 'rgba(250,241,220,0.98)');
-  g.addColorStop(0.56, 'rgba(232,216,188,0.45)');
+  g.addColorStop(0.42, 'rgba(250,241,220,0.98)');
+  g.addColorStop(0.55, 'rgba(232,216,188,0.4)');
   g.addColorStop(1, 'rgba(190,168,140,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, S, S);
@@ -132,12 +126,12 @@ function makeMoonTexture() {
   return tex;
 }
 
-/* 卫星：真实视直径很小，这里略放大才点得中；位置按赤道面附近摆 */
+/* 卫星：真实视直径很小，放大约 3 倍才点得中；位置按赤道面附近摆 */
 const MOON_SKY = {
-  titan: { az: 0.10, el: 0.055, size: 26 },
-  enceladus: { az: -0.52, el: 0.045, size: 18 },
-  mimas: { az: -0.30, el: 0.030, size: 16 },
-  iapetus: { az: 0.40, el: 0.070, size: 17 },
+  titan: { lon: 0.30, lat: 0.10, r: 158000, size: 0.0060 },
+  enceladus: { lon: -0.55, lat: 0.04, r: 128000, size: 0.0042 },
+  mimas: { lon: -0.28, lat: -0.02, r: 118000, size: 0.0036 },
+  iapetus: { lon: 0.62, lat: 0.16, r: 220000, size: 0.0044 },
 };
 
 /* ---------------- 场景 ---------------- */
@@ -154,10 +148,9 @@ export class SurfaceScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
 
-    /* 着色器编译失败时 three 只往 console 里打一行，页面看起来就是"全黑"。
-       这里把它接到 onError 上，屏幕上能直接看到原因。 */
     this.onError = null;
     this._watchdogDone = false;
+    this.noPost = new URLSearchParams(location.search).get('nopost') === '1';
     this.renderer.debug.onShaderError = (gl, program, vs, fs) => {
       const info = gl.getProgramInfoLog(program) || '';
       const vlog = gl.getShaderInfoLog(vs) || '';
@@ -169,10 +162,8 @@ export class SurfaceScene {
 
     this.scene = new THREE.Scene();
 
-    // near/far 比例压到 4e5：远景是环（最远 48 万 km），近处是 200 km 外的云顶
-    this.camera = new THREE.PerspectiveCamera(58, 1, 10, FAR);
+    this.camera = new THREE.PerspectiveCamera(58, 1, 2000, FAR);
     this.camera.rotation.order = 'YXZ';
-    this.camera.position.set(0, 0, 0);
 
     this.yaw = 0;
     this.pitch = 0;
@@ -180,63 +171,50 @@ export class SurfaceScene {
     this.targetPitch = 0;
     this.t = 0;
 
-    /* 知识标注锚点：仰角负数在地平线以上（地平线在 −4.67°），
-       环带在 −4.5° ~ 0° 之间，所以环的标注用 −2.2° */
-    const at = (azDeg, elDeg, dist) => {
-      const az = azDeg * (Math.PI / 180);
-      const el = elDeg * (Math.PI / 180);
-      return new THREE.Vector3(
-        Math.sin(az) * Math.cos(el) * dist,
-        Math.sin(el) * dist,
-        -Math.cos(az) * Math.cos(el) * dist
-      );
-    };
-
-    this.anchorPoints = {
-      ring: at(16, -2.2, 6000),
-      wind: at(-16, -13.5, 900),
-      temp: at(11, -10.5, 1200),
-      air: at(-34, -4.2, 6000),
-    };
-    for (const [id, m] of Object.entries(MOON_SKY)) {
-      this.anchorPoints['moon:' + id] = at(
-        (m.az * 180) / Math.PI,
-        (m.el * 180) / Math.PI,
-        90000
-      );
-    }
-
     const col = (hex) => new THREE.Color(hex);
     this.uSun = { value: SUN_DIR.clone() };
     this.uSunCol = { value: col(C.sun) };
     this.uHaze = { value: col(C.haze) };
     this.uTime = { value: 0 };
-    this.uCenter = { value: new THREE.Vector3(0, -R_EYE, 0) };
     this.uSunUV = { value: new THREE.Vector2(1, 0) };
+    this.uCamDist = { value: CAM_DIST };
 
     this._buildStars();
-    this._buildDeck();
+    this._buildPlanet();
+    this._buildAtmosphere();
     this._buildRings();
     this._buildSun();
     this._buildSkyMoons();
     this._buildPost();
 
-    this.noPost = new URLSearchParams(location.search).get('nopost') === '1';
+    this._placeCamera(0, 0);
+    this._anchors();
+
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /* ---------------- 机位 ---------------- */
+
+  _placeCamera(dYaw, dPitch) {
+    const lat = CAM_LAT + dPitch;
+    const az = CAM_AZ + dYaw;
+    const y = Math.sin(lat) * CAM_DIST;
+    const r = Math.cos(lat) * CAM_DIST;
+    this.camera.position.set(Math.sin(az) * r, y, Math.cos(az) * r);
+    this.camera.lookAt(0, 0, 0);
   }
 
   /* ---------------- 星空 ---------------- */
 
   _buildStars() {
-    const N = 4200;
+    const N = 5200;
     const pos = new Float32Array(N * 3);
     const col = new Float32Array(N * 3);
     const size = new Float32Array(N);
     const rnd = (i, k) => hash(i * 12.9898 + k * 78.233, i * 39.346 + k * 11.135);
 
     for (let i = 0; i < N; i++) {
-      // 球面均匀取点
       const u = rnd(i, 1) * 2 - 1;
       const phi = rnd(i, 2) * Math.PI * 2;
       const s = Math.sqrt(Math.max(0, 1 - u * u));
@@ -244,13 +222,12 @@ export class SurfaceScene {
       pos[i * 3 + 1] = u * STAR_R;
       pos[i * 3 + 2] = Math.sin(phi) * s * STAR_R;
 
-      // 色温：偏蓝到偏橙
       const t = rnd(i, 3);
-      const b = 0.55 + rnd(i, 4) * 0.45;
+      const b = 0.5 + rnd(i, 4) * 0.5;
       col[i * 3] = (0.75 + 0.25 * t) * b;
       col[i * 3 + 1] = (0.82 + 0.1 * (1 - Math.abs(t - 0.5) * 2)) * b;
       col[i * 3 + 2] = (1.0 - 0.3 * t) * b;
-      size[i] = 1.2 + Math.pow(rnd(i, 5), 3) * 5.5;
+      size[i] = 1.3 + Math.pow(rnd(i, 5), 3) * 6.0;
     }
 
     const geo = new THREE.BufferGeometry();
@@ -264,6 +241,7 @@ export class SurfaceScene {
       depthTest: true,
       blending: THREE.AdditiveBlending,
       uniforms: { uTime: this.uTime },
+      vertexColors: true,
       vertexShader: /* glsl */ `
         attribute float aSize;
         varying vec3 vCol;
@@ -271,9 +249,8 @@ export class SurfaceScene {
         void main() {
           vCol = color;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          // 星点不随距离缩小：固定在无限远
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = aSize * (0.9 + 0.25 * sin(uTime * 1.3 + position.x * 0.01));
+          gl_PointSize = aSize * (0.9 + 0.22 * sin(uTime * 1.3 + position.x * 0.001));
         }
       `,
       fragmentShader: /* glsl */ `
@@ -284,13 +261,12 @@ export class SurfaceScene {
           float r = length(d);
           if (r > 0.5) discard;
           float a = pow(1.0 - r * 2.0, 2.2);
-          gl_FragColor = vec4(vCol * 1.15, a);
+          gl_FragColor = vec4(vCol * 1.2, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
       `,
     });
-    mat.vertexColors = true;
 
     this.stars = new THREE.Points(geo, mat);
     this.stars.frustumCulled = false;
@@ -298,31 +274,35 @@ export class SurfaceScene {
     this.scene.add(this.stars);
   }
 
-  /* ---------------- 云顶（球面） ---------------- */
+  /* ---------------- 土星本体 ---------------- */
 
-  _buildDeck() {
-    const geo = new THREE.SphereGeometry(R_EQ, 192, 128);
-    geo.translate(0, -R_EYE, 0);
-
+  _buildPlanet() {
+    const geo = new THREE.SphereGeometry(R_EQ, 160, 120);
     const mat = new THREE.ShaderMaterial({
       toneMapped: true,
       uniforms: {
         uSun: this.uSun,
         uSunCol: this.uSunCol,
         uHaze: this.uHaze,
-        uCenter: this.uCenter,
         uTime: this.uTime,
+        uFlat: { value: FLAT },
         uHi: { value: new THREE.Color(C.hi) },
         uMid: { value: new THREE.Color(C.mid) },
         uBelt: { value: new THREE.Color(C.belt) },
+        uRingIn: { value: R_DRING_IN },
+        uRingOut: { value: R_F },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
         varying vec3 vNormal;
+        uniform float uFlat;
         void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
+          // 椭球：y 方向压扁，法线要按逆变换修正
+          vec3 p = vec3(position.x, position.y * uFlat, position.z);
+          vec3 n = normalize(vec3(normal.x, normal.y / uFlat, normal.z));
+          vec4 wp = modelMatrix * vec4(p, 1.0);
           vWorld = wp.xyz;
-          vNormal = normalize(mat3(modelMatrix) * normal);
+          vNormal = normalize(mat3(modelMatrix) * n);
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
@@ -331,9 +311,9 @@ export class SurfaceScene {
         varying vec3 vWorld;
         varying vec3 vNormal;
 
-        uniform vec3 uSun, uSunCol, uHaze, uCenter;
+        uniform vec3 uSun, uSunCol, uHaze;
         uniform vec3 uHi, uMid, uBelt;
-        uniform float uTime;
+        uniform float uTime, uFlat, uRingIn, uRingOut;
 
         float hash(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
@@ -349,53 +329,65 @@ export class SurfaceScene {
         float fbm2(vec2 p) {
           float s = 0.0, a = 0.5;
           mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-          for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = rot * p * 2.03; a *= 0.5; }
+          for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = rot * p * 2.03; a *= 0.5; }
           return s;
         }
 
         void main() {
-          vec3 rel = vWorld - uCenter;
-          vec3 n = normalize(rel);
+          vec3 n = normalize(vNormal);
+          vec3 rel = vec3(vWorld.x, vWorld.y / uFlat, vWorld.z);
 
-          // 行星坐标：纬度 + 经度。纬向云带沿经度拉长
-          float lat = asin(clamp(n.y, -1.0, 1.0));
+          // 行星坐标：纬度 + 经度
+          float lat = asin(clamp(rel.y / length(rel), -1.0, 1.0));
           float lon = atan(rel.z, rel.x);
 
-          // 三档波长的纬向带（真实土星就是这种低对比条带）
-          float bands = sin(lat * 420.0) * 0.5 + sin(lat * 960.0 + 1.3) * 0.3 + sin(lat * 2100.0 + 2.7) * 0.2;
-          // 纬向拉长的细絮
-          float w1 = fbm2(vec2(lon * 520.0 + uTime * 0.06, lat * 2600.0));
-          float w2 = fbm2(vec2(lon * 1700.0 + uTime * 0.10, lat * 8200.0) + 7.7);
-
-          float alb = 0.54 + bands * 0.06 + (w1 - 0.5) * 0.14 + (w2 - 0.5) * 0.08;
-
-          vec3 L = normalize(uSun);
-          vec3 V = normalize(cameraPosition - vWorld);
-          float ndl = max(dot(n, L), 0.0);
-
+          // 纬向云带：多尺度低对比条带（真实土星的样子）
+          float bands = sin(lat * 58.0) * 0.5 + sin(lat * 141.0 + 1.3) * 0.3 + sin(lat * 310.0 + 2.7) * 0.2;
+          float w1 = fbm2(vec2(lon * 9.0 + uTime * 0.004, lat * 120.0));
+          float w2 = fbm2(vec2(lon * 23.0 + uTime * 0.006, lat * 340.0) + 7.7);
+          float alb = 0.48 + bands * 0.30 + (w1 - 0.5) * 0.34 + (w2 - 0.5) * 0.16;
           vec3 albedo = mix(uBelt, uHi, clamp(alb, 0.0, 1.0));
           albedo = mix(albedo, uMid, 0.3);
 
-          /* 太阳只有 13.8° 高：云顶本身是暗的（1 bar 处辐照度是地球的 1/92）。
-             画面里的亮度全部来自临边散射光和环，云面只留一层暗底 + 极淡的条带。 */
-          float sunSide = 0.55 + 0.45 * max(dot(normalize(vec3(L.x, 0.0, L.z)), normalize(vec3(-V.x, 0.0, -V.z))), 0.0);
-          vec3 col = albedo * (0.030 + 0.05 * ndl) * sunSide * clamp(0.75 + 0.45 * bands + 0.3 * (w1 - 0.5), 0.25, 1.35);
+          vec3 L = normalize(uSun);
+          vec3 V = normalize(cameraPosition - vWorld);
+          float ndl = dot(n, L);
 
-          /* 临边辉光直接按"视线俯角"给，不依赖曲面法线：
-             俯角 0° = 视线水平，越接近地平线（俯角 ≈ 4.67°）穿过的大气越厚，
-             颜色越暖越亮；往下看则是背光的暗云顶。 */
-          float dep = asin(clamp(-normalize(vWorld - cameraPosition).y, -1.0, 1.0));
-          // 地平线的俯角：sqrt(2h/R) ≈ 4.67e-2 rad（200 km 高度）
-          float horizonDep = 0.0813;
-          vec3 hazeGlow = uHaze * (0.55 + 1.0 * pow(max(dot(-V, L), 0.0), 2.0));
+          // 昼夜过渡：土星大气很厚，晨昏线不该是硬边
+          float day = smoothstep(-0.12, 0.30, ndl);
+          vec3 col = albedo * (uSunCol * max(ndl, 0.0) * 1.9 + vec3(0.012, 0.014, 0.024));
 
-          // 地平线往下 4° 左右是厚大气：亮，但别糊成一大片
-          float haze = pow(1.0 - smoothstep(horizonDep + 0.002, horizonDep + 0.30, dep), 1.5);
-          col = mix(col, hazeGlow * 0.85, clamp(haze * 0.9, 0.0, 1.0));
+          /* 环影投在云顶：从这块云顶出发往太阳走，穿过环平面（y=0）时
+             落点在环系半径内 → 被环挡住。 */
+          float shadow = 1.0;
+          if (abs(L.y) > 0.0005) {
+            float t = -vWorld.y / L.y;
+            if (t > 0.0) {
+              vec3 hit = vWorld + L * t;
+              float rr = length(hit.xz);
+              if (rr > uRingIn && rr < uRingOut) {
+                // 环的光学厚度（粗粒度）：B 环最厚，卡西尼缝几乎透明
+                float tau = 0.0;
+                if (rr < 74658.0)               tau = 0.06;
+                else if (rr < 92000.0)          tau = 0.25;
+                else if (rr < 117580.0)         tau = 1.6;
+                else if (rr < 122170.0)         tau = 0.05;
+                else if (rr < 136775.0)         tau = 0.55;
+                else                            tau = 0.10;
+                shadow = exp(-tau * 1.35);
+              }
+            }
+          }
+          col *= mix(0.45, 1.0, shadow);
 
-          // 临边那一条亮线（大气顶与真空的分界）
-          float limbLine = exp(-pow((dep - horizonDep) / 0.0045, 2.0));
-          col += hazeGlow * limbLine * 1.9;
+          // 临边：大气这条亮边（卡西尼影像最标志性的特征）
+          float mu = clamp(dot(n, V), 0.0, 1.0);
+          float limb = pow(1.0 - mu, 3.0);
+          vec3 rim = uHaze * (0.35 + 0.9 * pow(max(dot(-V, L), 0.0), 1.5));
+          col = mix(col, rim, limb * 0.85 * day);
+
+          // 夜面：极暗，只留一点点行星反照
+          col *= mix(0.05, 1.0, day);
 
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -404,9 +396,66 @@ export class SurfaceScene {
       `,
     });
 
-    this.deck = new THREE.Mesh(geo, mat);
-    this.deck.frustumCulled = false;
-    this.scene.add(this.deck);
+    this.planet = new THREE.Mesh(geo, mat);
+    this.planet.frustumCulled = false;
+    this.scene.add(this.planet);
+  }
+
+  /* ---------------- 大气临边 ---------------- */
+
+  _buildAtmosphere() {
+    const geo = new THREE.SphereGeometry(R_EQ + 260, 128, 96);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.FrontSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uSun: this.uSun,
+        uSunCol: this.uSunCol,
+        uHaze: this.uHaze,
+        uFlat: { value: FLAT },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorld;
+        varying vec3 vNormal;
+        uniform float uFlat;
+        void main() {
+          vec3 p = vec3(position.x, position.y * uFlat, position.z);
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vWorld = wp.xyz;
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying vec3 vWorld;
+        varying vec3 vNormal;
+        uniform vec3 uSun, uSunCol, uHaze;
+
+        void main() {
+          vec3 n = normalize(vNormal);
+          vec3 V = normalize(cameraPosition - vWorld);
+          vec3 L = normalize(uSun);
+
+          // 只在轮廓边缘亮起来：这是大气层的那道薄边
+          float grazing = pow(1.0 - abs(dot(n, V)), 7.0);
+          float day = smoothstep(-0.15, 0.35, dot(n, L));
+          vec3 col = mix(uHaze, uSunCol, 0.4) * grazing * (0.25 + 1.2 * day);
+
+          gl_FragColor = vec4(col * 1.6, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+
+    this.atmo = new THREE.Mesh(geo, mat);
+    this.atmo.frustumCulled = false;
+    this.atmo.renderOrder = 1;
+    this.scene.add(this.atmo);
   }
 
   /* ---------------- 环 ---------------- */
@@ -417,7 +466,7 @@ export class SurfaceScene {
       depthWrite: false,
       depthTest: true,
       side: THREE.DoubleSide,
-      blending: THREE.NormalBlending,
+      blending: opts.isE ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: {
         uSun: this.uSun,
         uSunCol: this.uSunCol,
@@ -427,10 +476,14 @@ export class SurfaceScene {
         uOuter: { value: outer },
         uOpacity: { value: opts.opacity ?? 1 },
         uIsE: { value: opts.isE ? 1 : 0 },
+        uR: { value: R_EQ },
+        uEll: { value: FLAT },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
+        varying vec2 vUv;
         void main() {
+          vUv = uv;
           vec4 wp = modelMatrix * vec4(position, 1.0);
           vWorld = wp.xyz;
           gl_Position = projectionMatrix * viewMatrix * wp;
@@ -439,58 +492,75 @@ export class SurfaceScene {
       fragmentShader: /* glsl */ `
         precision highp float;
         varying vec3 vWorld;
+        varying vec2 vUv;
 
         uniform vec3 uSun, uSunCol, uRingCol, uDarkCol;
-        uniform float uInner, uOuter, uOpacity, uIsE;
+        uniform float uInner, uOuter, uOpacity, uIsE, uR, uEll;
 
-        // 1D 噪声：环里的细环（ringlets）
-        float h11(float x) {
-          return fract(sin(x * 127.1) * 43758.5453);
-        }
+        float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
         float n11(float x) {
           float i = floor(x), f = fract(x);
           f = f * f * (3.0 - 2.0 * f);
           return mix(h11(i), h11(i + 1.0), f);
         }
 
+        // 环的光学厚度剖面（按真实半径）
+        float tau(float r) {
+          if (r < 74658.0) return 0.07;                 // D 环
+          if (r < 92000.0) return 0.22;                 // C 环
+          if (r < 117580.0) return 1.25;                // B 环（最厚最亮）
+          if (r < 122170.0) return 0.045;               // 卡西尼缝
+          if (r < 136775.0) return 0.55;                // A 环
+          return 0.0;
+        }
+
         void main() {
           float r = length(vWorld.xz);
-          float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
+          if (r < uInner || r > uOuter) discard;
 
-          /* 光学厚度剖面（D/C/B/卡西尼缝/A/F/E）按真实半径归一化到这张几何上 */
-          float rD = 66900.0, rC = 74658.0, rB = 117580.0, rCass = 122170.0, rA = 136775.0, rF = 140180.0;
-          float rE = 480000.0;
-          float alpha;
-
+          float a;
           if (uIsE > 0.5) {
-            // E 环：极稀薄，靠距离衰减
-            alpha = 0.055 * smoothstep(180000.0, 240000.0, r) * (1.0 - smoothstep(400000.0, rE, r));
+            // E 环：极稀薄的一层
+            a = 0.022 * smoothstep(180000.0, 240000.0, r) * (1.0 - smoothstep(420000.0, 480000.0, r));
           } else {
-            float d = (r - rD) / (rE - rD); // 0..1（不含 E）
-            if (r < rC) alpha = 0.05;
-            else if (r < rB) alpha = 0.30;
-            else if (r < rCass) alpha = 0.95;
-            else if (r < rA) alpha = 0.10;
-            else if (r <= rF) alpha = 0.55;
-            else alpha = 0.0;
-
-            // 卡西尼缝、恩克缝、以及细环纹理
-            if (r > rCass - 700.0 && r < rCass) alpha *= 0.25;
-            if (r > 133424.0 && r < 133800.0) alpha *= 0.2; // Encke gap
-            alpha *= 0.82 + 0.18 * n11(r * 0.004);
-            alpha *= 0.9 + 0.1 * n11(r * 0.02);
-            alpha *= smoothstep(rD, rD + 900.0, r) * (1.0 - smoothstep(rF - 300.0, rF + 500.0, r));
+            float t = tau(r);
+            if (r > 117400.0 && r < 117700.0) t *= 0.5;      // B 环内缘的细缝
+            if (r > 133424.0 && r < 133800.0) t *= 0.22;     // 恩克缝
+            if (r > 135900.0 && r < 136200.0) t *= 0.5;      // 基勒缝
+            // 细环纹理（ringlets）
+            t *= 0.80 + 0.20 * n11(r * 0.0035);
+            t *= 0.92 + 0.08 * n11(r * 0.018);
+            a = 1.0 - exp(-t * 1.25);
+            // 内外缘淡出，避免刀切边
+            a *= smoothstep(uInner, uInner + 400.0, r) * (1.0 - smoothstep(136500.0, 137200.0, r));
           }
 
-          // 前向散射：朝太阳方向看，环粒子的亮度明显提高
           vec3 L = normalize(uSun);
           vec3 V = normalize(cameraPosition - vWorld);
-          float fwd = pow(max(dot(-V, L), 0.0), 2.0);
-          vec3 col = mix(uDarkCol, uRingCol, 0.35 + 0.65 * (0.5 + 0.5 * dot(normalize(vWorld), L)));
-          col = mix(col, uSunCol, 0.25 + 0.6 * fwd);
-          col *= 0.55 + 1.5 * fwd;
 
-          gl_FragColor = vec4(col, clamp(alpha * uOpacity, 0.0, 1.0));
+          // 环的两个面亮度不同：跟着太阳的那面亮，背面靠前向散射
+          vec3 nrm = vec3(0.0, 1.0, 0.0);
+          float face = dot(nrm, L);
+          float lit = abs(face);
+          float fwd = pow(max(dot(-V, L), 0.0), 2.0);
+
+          vec3 col = mix(uDarkCol, uRingCol, 0.45 + 0.55 * lit);
+          col = mix(col, uSunCol, 0.30 + 0.55 * fwd);
+          col *= (0.45 + 1.5 * lit) * (0.55 + 0.9 * fwd);
+
+          /* 土星本体投在环上的影子：从环上这点朝太阳走，会不会被土星挡住。
+             用球近似（x² + (y/flat)² + z² < R²）。 */
+          float shadow = 1.0;
+          float tHit = -dot(vWorld, L);
+          if (tHit > 0.0) {
+            vec3 p = vWorld + L * tHit;
+            float d = sqrt(p.x * p.x + pow(p.y / uEll, 2.0) + p.z * p.z);
+            shadow = smoothstep(uR * 0.985, uR * 1.02, d);
+          }
+          // 影子不是全黑：环粒子会散射一点旁光
+          col *= mix(0.10, 1.0, shadow);
+
+          gl_FragColor = vec4(col, clamp(a * uOpacity, 0.0, 1.0));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -500,18 +570,17 @@ export class SurfaceScene {
 
   _buildRings() {
     const mk = (inner, outer, opts) => {
-      const geo = new THREE.RingGeometry(inner, outer, 720, 12);
+      const geo = new THREE.RingGeometry(inner, outer, 900, 16);
       geo.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geo, this._ringMaterial(inner, outer, opts));
-      mesh.position.y = RING_PLANE_Y;
       mesh.renderOrder = 2;
       mesh.frustumCulled = false;
       this.scene.add(mesh);
       return mesh;
     };
 
-    this.ringMain = mk(66900, RING.f, { opacity: 1 });
-    this.ringE = mk(180000, RING.eOut, { opacity: 1, isE: true });
+    this.ringMain = mk(R_DRING_IN, R_F, { opacity: 1 });
+    this.ringE = mk(R_E_IN, R_E_OUT, { opacity: 1, isE: true });
   }
 
   /* ---------------- 太阳 ---------------- */
@@ -526,12 +595,12 @@ export class SurfaceScene {
         depthWrite: false,
         depthTest: false,
         blending: THREE.AdditiveBlending,
-        opacity: 0.9,
+        opacity: 0.95,
         fog: false,
       })
     );
-    this.sunGlow.position.copy(SUN_DIR).multiplyScalar(STAR_R * 0.8);
-    this.sunGlow.scale.setScalar(260000);
+    this.sunGlow.position.copy(SUN_DIR).multiplyScalar(STAR_R * 0.75);
+    this.sunGlow.scale.setScalar(520000);
     this.sunGlow.renderOrder = 6;
     this.scene.add(this.sunGlow);
 
@@ -547,9 +616,8 @@ export class SurfaceScene {
         fog: false,
       })
     );
-    this.sunCore.position.copy(SUN_DIR).multiplyScalar(STAR_R * 0.8 - 1000);
-    // 视直径 0.056°：在 3e6 km 的距离上约 2,900 km
-    this.sunCore.scale.setScalar(4200);
+    this.sunCore.position.copy(SUN_DIR).multiplyScalar(STAR_R * 0.75 - 2000);
+    this.sunCore.scale.setScalar(9000);
     this.sunCore.renderOrder = 7;
     this.scene.add(this.sunCore);
   }
@@ -566,31 +634,67 @@ export class SurfaceScene {
           depthWrite: false,
           depthTest: false,
           blending: THREE.AdditiveBlending,
-          opacity: 0.8,
+          opacity: 0.9,
           fog: false,
         })
       );
-      sprite.position.copy(this.anchorPoints['moon:' + id]);
-      sprite.scale.setScalar(m.size * 46);
+      const y = Math.sin(m.lat) * m.r * 0.6;
+      const rr = Math.cos(m.lat) * m.r;
+      sprite.position.set(Math.sin(m.lon) * rr, y, Math.cos(m.lon) * rr);
+      sprite.scale.setScalar(m.size * CAM_DIST);
       sprite.renderOrder = 5;
       this.scene.add(sprite);
       this.moonSprites[id] = sprite;
     }
   }
 
+  /* ---------------- 标注锚点 ---------------- */
+
+  _anchors() {
+    this.anchorPoints = {};
+    // 环：放在右侧 A 环上
+    const ringR = 126000;
+    this.anchorPoints.ring = new THREE.Vector3(
+      Math.sin(0.62) * ringR,
+      0,
+      Math.cos(0.62) * ringR
+    );
+
+    // 云顶上的点：面向镜头的一侧（按纬度给几处）
+    const onPlanet = (latDeg, lonOffset) => {
+      const lat = (latDeg * Math.PI) / 180;
+      const lon = CAM_AZ + lonOffset;
+      return new THREE.Vector3(
+        Math.cos(lat) * Math.cos(lon) * R_EQ,
+        Math.sin(lat) * R_POL,
+        Math.cos(lat) * Math.sin(lon) * R_EQ
+      );
+    };
+    this.anchorPoints.temp = onPlanet(-6, Math.PI - 0.55); // 赤道带
+    this.anchorPoints.wind = onPlanet(30, Math.PI - 0.45);
+    this.anchorPoints.air = onPlanet(-38, Math.PI + 0.95);
+
+    for (const [id, m] of Object.entries(MOON_SKY)) {
+      const y = Math.sin(m.lat) * m.r * 0.6;
+      const rr = Math.cos(m.lat) * m.r;
+      this.anchorPoints['moon:' + id] = new THREE.Vector3(
+        Math.sin(m.lon) * rr,
+        y,
+        Math.cos(m.lon) * rr
+      );
+    }
+  }
+
   /* ---------------- 后期 ---------------- */
 
   _buildPost() {
-    /* 后期需要浮点渲染目标。老显卡 / 部分驱动不支持 "半浮点 + 多重采样"，
-       直接建会拿到不完整的帧缓冲，画面全黑（只有 HUD 还在）。这里先探测再降级。 */
     const gl = this.renderer.getContext();
     const caps = this.renderer.capabilities;
     const hasFloatRT = !!(
       gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
     );
     this.rtType = hasFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
-    const maxSamples = caps.maxSamples || 0;
-    this.rtSamples = Math.min(4, maxSamples);
+    this.rtSamples = Math.min(4, caps.maxSamples || 0);
 
     this.rtScene = new THREE.WebGLRenderTarget(2, 2, {
       type: this.rtType,
@@ -612,7 +716,7 @@ export class SurfaceScene {
       depthTest: false,
       depthWrite: false,
       toneMapped: false,
-      uniforms: { tSrc: { value: null }, uThreshold: { value: 1.3 }, uKnee: { value: 0.8 } },
+      uniforms: { tSrc: { value: null }, uThreshold: { value: 0.9 }, uKnee: { value: 0.75 } },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
         void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
@@ -667,7 +771,7 @@ export class SurfaceScene {
         uSunOn: { value: 0 },
         uRes: { value: new THREE.Vector2(1, 1) },
         uTime: { value: 0 },
-        uBloom: { value: 0.16 },
+        uBloom: { value: 0.35 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -702,7 +806,6 @@ export class SurfaceScene {
 
           col += texture2D(tBloom, uv).rgb * uBloom;
 
-          // 太阳光束（穿过环缝/大气时的那种放射感）
           if (uSunOn > 0.001) {
             vec2 dir = (uSunScreen - uv) * 0.5;
             vec3 rays = vec3(0.0);
@@ -714,30 +817,29 @@ export class SurfaceScene {
               w += ww;
             }
             rays /= max(w, 0.001);
-            float sunNear = smoothstep(1.15, 0.10, length(uv - uSunScreen));
-            col += rays * vec3(1.0, 0.85, 0.62) * 0.30 * uSunOn * sunNear;
+            float near = smoothstep(1.2, 0.15, length(uv - uSunScreen));
+            col += rays * vec3(1.0, 0.86, 0.64) * 0.4 * uSunOn * near;
           }
 
-          // 横向光斑
           vec3 streak = vec3(0.0);
           for (int i = 1; i <= 6; i++) {
             float o = float(i) * 0.011;
             streak += texture2D(tBloom, uv + vec2(o, 0.0)).rgb;
             streak += texture2D(tBloom, uv - vec2(o, 0.0)).rgb;
           }
-          col += streak * vec3(0.32, 0.28, 0.40) * 0.045 * uSunOn;
+          col += streak * vec3(0.34, 0.30, 0.42) * 0.04 * uSunOn;
 
-          col *= 1.02;
+          col *= 1.0;
           col = aces(max(col, 0.0));
 
-          col *= vec3(1.04, 1.0, 0.95);
+          col *= vec3(1.05, 1.0, 0.95);
           float l = dot(col, vec3(0.299, 0.587, 0.114));
           col = mix(vec3(l), col, 1.08);
           col = col * 0.97 + vec3(0.006, 0.006, 0.010);
 
           float vig = smoothstep(0.95, 0.25, r2 * 1.5);
-          col *= mix(0.70, 1.0, vig);
-          col += (h21(uv * uRes + uTime * 61.0) - 0.5) * 0.020;
+          col *= mix(0.68, 1.0, vig);
+          col += (h21(uv * uRes + uTime * 61.0) - 0.5) * 0.018;
 
           gl_FragColor = vec4(max(col, 0.0), 1.0);
           #include <colorspace_fragment>
@@ -781,7 +883,7 @@ export class SurfaceScene {
     u.uTime.value = this.t;
     u.uRes.value.set(this.rtScene.width, this.rtScene.height);
 
-    const sp = SUN_DIR.clone().multiplyScalar(STAR_R * 0.8).add(this.camera.position);
+    const sp = SUN_DIR.clone().multiplyScalar(STAR_R * 0.75).add(this.camera.position);
     sp.project(this.camera);
     const onScreen = sp.z < 1 && Math.abs(sp.x) < 1.4 && Math.abs(sp.y) < 1.4;
     u.uSunScreen.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5);
@@ -791,8 +893,6 @@ export class SurfaceScene {
     this.uSunUV.value.set(sp.x / dirLen, sp.y / dirLen);
 
     r.setRenderTarget(null);
-    // 视口必须用"绘制缓冲"尺寸（CSS 尺寸 × devicePixelRatio），
-    // 用 CSS 尺寸会让合成画面只画进左下角一小块，其余是黑的
     const dbuf = r.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2()));
     r.setViewport(0, 0, dbuf.x, dbuf.y);
     r.setScissorTest(false);
@@ -808,8 +908,8 @@ export class SurfaceScene {
   }
 
   look(nx, ny) {
-    this.targetYaw = (0.5 - nx) * 1.15;
-    this.targetPitch = (0.5 - ny) * 0.5;
+    this.targetYaw = (0.5 - nx) * 0.30;
+    this.targetPitch = (0.5 - ny) * 0.16;
   }
 
   holdLook() {
@@ -820,21 +920,18 @@ export class SurfaceScene {
   /* ---------- 每帧 ---------- */
 
   update(dt) {
-    // 画布还没被布局（宽高为 0）时不要渲染：视口会退化成 1×1，整屏就是黑的
     if (!this.canvas.clientWidth || !this.canvas.clientHeight) return;
     this.t += dt;
     this.uTime.value = this.t;
 
-    const k = 1 - Math.exp(-dt * 5);
+    const k = 1 - Math.exp(-dt * 4);
     this.yaw += (this.targetYaw - this.yaw) * k;
     this.pitch += (this.targetPitch - this.pitch) * k;
 
-    // 悬浮感：极慢的起伏 + 呼吸式偏航 + 一点点侧倾
-    const bob = Math.sin(this.t * 0.5) * 0.05 + Math.sin(this.t * 0.19 + 1.1) * 0.03;
-    this.camera.position.set(0, bob, 0);
-    this.camera.rotation.x = this.pitch - 0.02 + Math.sin(this.t * 0.17) * 0.004;
-    this.camera.rotation.y = this.yaw + Math.sin(this.t * 0.13) * 0.006;
-    this.camera.rotation.z = Math.sin(this.t * 0.09 + 0.6) * 0.004;
+    // 极慢的环绕（几十秒才动一度），像镜头在轨道上漂
+    const driftYaw = Math.sin(this.t * 0.02) * 0.012;
+    const driftPitch = Math.sin(this.t * 0.017 + 1.1) * 0.006;
+    this._placeCamera(this.yaw + driftYaw, this.pitch + driftPitch);
 
     this.stars.position.copy(this.camera.position);
 
@@ -851,7 +948,6 @@ export class SurfaceScene {
     }
   }
 
-  /** 后期链路不工作时退回"直接渲染"（没有泛光/调色，但至少看得见） */
   _fallback(msg) {
     if (this.noPost) return;
     this.noPost = true;
@@ -872,7 +968,6 @@ export class SurfaceScene {
     if (this.onError) this.onError(msg + info);
   }
 
-  /* 兜底自检：合成之后读一次画布中心像素，全黑就说明后期链路在这台机器上没工作 */
   _watchdog() {
     if (this._watchdogDone || this.t < 0.2) return;
     this._watchdogDone = true;
@@ -897,7 +992,7 @@ export class SurfaceScene {
     if (!v) return { visible: false, x: 0, y: 0 };
 
     const view = v.clone().applyMatrix4(this.camera.matrixWorldInverse);
-    if (view.z > -40) return { visible: false, x: 0, y: 0 };
+    if (view.z > -1000) return { visible: false, x: 0, y: 0 };
 
     const p = v.clone().project(this.camera);
     const w = this.canvas.clientWidth;
@@ -916,7 +1011,6 @@ export class SurfaceScene {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
 
-    // 渲染目标尺寸跟随真实绘制缓冲，但设个上限：4K 屏 × 半浮点 × 4xMSAA 很容易把显存/驱动搞崩
     const dsize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     const cap = 2560;
     const k = Math.min(1, cap / Math.max(dsize.x, 1));
