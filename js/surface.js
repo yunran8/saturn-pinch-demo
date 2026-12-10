@@ -1,52 +1,66 @@
 import * as THREE from 'three';
 
 /* ============================================================
-   土星 · 云顶（第一人称）— 第 4 版
+   土星 · 云顶上方 200 km（第一人称）
 
    资料依据：NASA Saturn Facts / PDS Ring-Moon Systems Node / 卡西尼影像
    （资料包：07-产出与交付物\2026-12-10-土星第一人称渲染资料包）
 
-   这一版放弃"地球积云"的做派，回到卡西尼实拍的土星云顶：
+   ── 这一版的物理底子 ────────────────────────────────────────
+   1) 1 单位 = 1 km。土星赤道半径 60,268 km，镜头在云顶上方 200 km，
+      所以半径 60,468 km。地平线俯角 = sqrt(2h/R) ≈ 4.67°：
+      云顶会弯成一道弧，不是一条直线。
+   2) 镜头在纬度约 1° 处：眼睛比环平面高 (R+h)·sin1° ≈ 1,055 km。
+      在这个高度，环不可能横跨天顶——它被压成一条**贴着地平线的光带**
+      （从遮挡它的地平线一直抬到 0° 视线高度）。想看到横跨天空的环，
+      得退到几十万公里外的太空，那是另一个镜头。
+   3) 太阳 13.8° 高。土星处太阳视直径 0.056°、辐照度 14.8 W/m²（地球的 1/92），
+      所以云顶是暗的，亮的是临边的散射光（limb haze）和被太阳照亮的环。
+   4) 环按真实半径画：C 74,658–92,000 / B 92,000–117,580 / 卡西尼缝 /
+      A 122,170–136,775 / F 140,180 / E 180,000–480,000（PDS Rings Node）。
+   5) 反照率采样卡西尼全球图：#fee9c3 / #e8d1a7 / #cfb89a。
 
-   1) 土星云顶是**平滑的纬向云带**，不是地球那种一朵朵积云
-      画面由东西向长条云带 + 细絮 + 强大气透视组成（低对比、奶油色）
-   2) 光是低太阳（5.7°）的掠射光
-      太阳视直径只有 0.056°（画面上 1～2 像素），辐照度是地球的 1/92。
-      所以贴近地面的平顶只拿到 ~0.1 的直射，画面不能通亮：
-      近处暗、远处被散射光提亮，明暗结构靠这个梯度
-   3) 天空是米黄 → 暗褐，不是蓝色
-      氢氦大气瑞利散射极弱（NASA：pale yellow-beige）
-   4) 环只在赤道地平线上
-      站在赤道云顶，眼睛就在环平面上，27 万公里的环被压成一条贴着地平线的亮线
-   5) 反照率取自卡西尼全球图采样（2880×1440，Björn Jónsson 拼图）
-      亮带 #fee9c3 / 中带 #e8d1a7 / 暗带 #cfb89a
-
-   后期：线性 HDR → 亮部提取 → 泛光 → 太阳光束 → 电影调色 / 暗角 / 颗粒
+   后期：线性 HDR → 泛光 → 太阳光束 → 电影调色 / 暗角 / 颗粒
    ============================================================ */
 
-const SUN_EL = 0.100; // 太阳高度角 ≈5.7°
-const SUN_AZ = 0.32;
+const KM = 1;
+const R_EQ = 60268 * KM; // 赤道半径
+const ALT = 200 * KM; // 云顶上方高度
+const R_EYE = R_EQ + ALT; // 眼睛到地心的距离
+const LAT = 1.0 * (Math.PI / 180); // 观测点纬度：决定眼睛比环平面高多少
+const RING_PLANE_Y = -R_EYE * Math.sin(LAT); // 环平面在镜头下方多深（≈ −1055 km）
+
+const SUN_EL = 0.240; // 太阳高度角 ≈13.8°
+const SUN_AZ = 0.34;
 const SUN_DIR = new THREE.Vector3(
   Math.sin(SUN_AZ) * Math.cos(SUN_EL),
   Math.sin(SUN_EL),
   -Math.cos(SUN_AZ) * Math.cos(SUN_EL)
 ).normalize();
 
-const EYE = 140; // 视线高度（米）：贴着云顶
-const DECK_SIZE = 12000;
-const RING_R = 5000;
+/* 环半径（km） */
+const RING = {
+  cIn: 74658,
+  cOut: 92000,
+  bOut: 117580,
+  cassOut: 122170,
+  aOut: 136775,
+  f: 140180,
+  eOut: 480000,
+};
 
-/* 采样自卡西尼全球图（纬度带均值） */
+const FAR = 4000000; // 4e6 km，够放下星空
+const STAR_R = 3000000;
+
+/* 采样自卡西尼全球图 */
 const C = {
   hi: '#fee9c3',
   mid: '#e8d1a7',
   belt: '#cdb391',
-  haze: '#efd3a6',
-  skyHor: '#f9e1b6',
-  skyMid: '#a2836a',
-  skyZen: '#2f272a',
+  haze: '#f3d6a6',
   sun: '#fff3da',
-  ring: '#ece1cf',
+  ring: '#e6ddcd',
+  ringDark: '#a99f8e',
 };
 
 /* ---------------- 噪声 ---------------- */
@@ -82,95 +96,17 @@ function fbm(x, y, octaves = 4) {
   return sum;
 }
 
-const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const smooth = (a, b, x) => {
-  const t = clamp01((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
-
-/* ---------------- 程序化贴图 ---------------- */
-
-/* 云体：abs 噪声（billow）做出"一团一团"的蓬松轮廓，
-   底部实、顶部碎，椭圆域收边。alpha 就是云的形状。 */
-function makeCloudTexture(seed, opts = {}) {
-  const { freq = 4.2, thr0 = 0.34, thr1 = 0.56, radialK = 0.42, fine = 0.3, size = 384 } = opts;
+function makeGlowTexture(size = 256) {
   const S = size;
   const cv = document.createElement('canvas');
   cv.width = S;
   cv.height = S;
   const ctx = cv.getContext('2d');
-  const img = ctx.createImageData(S, S);
-  const d = img.data;
-
-  for (let y = 0; y < S; y++) {
-    const v = y / (S - 1);
-    for (let x = 0; x < S; x++) {
-      const u = x / (S - 1);
-      const dx = (u - 0.5) * 2.0;
-      const dy = (v - 0.5) * 2.0;
-      const radial = Math.sqrt(dx * dx * 0.55 + dy * dy);
-
-      let n = 0;
-      let amp = 0.55;
-      let f = freq;
-      for (let o = 0; o < 5; o++) {
-        const nn = noise2(u * f + seed * 13.7 + o * 5.1, v * f * 1.15 + seed * 7.3 + o * 9.7);
-        n += amp * Math.abs(nn * 2 - 1);
-        f *= 2.01;
-        amp *= 0.5;
-      }
-
-      let a = smooth(thr0, thr1, n * 1.5 - radialK * radial);
-      // 边缘加细碎，别像一团雾
-      const fn = noise2(u * 13.0 + seed * 3.3, v * 13.0 + seed * 1.7);
-      a = a * (1.0 - fine) + a * fine * (0.4 + 1.2 * fn);
-      // 底部实、顶部碎
-      a *= 0.5 + 0.5 * smooth(0.08, 0.62, v);
-      a *= 1.0 - smooth(0.72, 1.0, radial);
-
-      const i4 = (y * S + x) * 4;
-      d[i4] = 255;
-      d[i4 + 1] = 249;
-      d[i4 + 2] = 236;
-      d[i4 + 3] = Math.round(clamp01(a) * 255);
-    }
-  }
-
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
-  return tex;
-}
-
-function makeSoftTexture() {
-  const S = 256;
-  const cv = document.createElement('canvas');
-  cv.width = S;
-  cv.height = S;
-  const ctx = cv.getContext('2d');
   const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
   g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.4, 'rgba(255,247,232,0.5)');
-  g.addColorStop(1, 'rgba(255,240,214,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, S, S);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function makeDotTexture() {
-  const S = 64;
-  const cv = document.createElement('canvas');
-  cv.width = S;
-  cv.height = S;
-  const ctx = cv.getContext('2d');
-  const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.3, 'rgba(255,242,220,0.6)');
-  g.addColorStop(1, 'rgba(255,232,196,0)');
+  g.addColorStop(0.18, 'rgba(255,246,228,0.55)');
+  g.addColorStop(0.45, 'rgba(255,230,190,0.12)');
+  g.addColorStop(1, 'rgba(255,214,160,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, S, S);
   const tex = new THREE.CanvasTexture(cv);
@@ -186,9 +122,8 @@ function makeMoonTexture() {
   const ctx = cv.getContext('2d');
   const g = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
   g.addColorStop(0, 'rgba(255,251,240,1)');
-  g.addColorStop(0.46, 'rgba(250,241,220,0.98)');
-  g.addColorStop(0.58, 'rgba(232,216,188,0.5)');
-  g.addColorStop(0.72, 'rgba(208,186,156,0.12)');
+  g.addColorStop(0.44, 'rgba(250,241,220,0.98)');
+  g.addColorStop(0.56, 'rgba(232,216,188,0.45)');
   g.addColorStop(1, 'rgba(190,168,140,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, S, S);
@@ -197,12 +132,12 @@ function makeMoonTexture() {
   return tex;
 }
 
-/* 卫星视直径真实值很小（土卫六约 0.25°），这里放大约 3 倍才点得中 */
+/* 卫星：真实视直径很小，这里略放大才点得中；位置按赤道面附近摆 */
 const MOON_SKY = {
-  titan: { pos: new THREE.Vector3(58, 470, -1520), size: 24 },
-  enceladus: { pos: new THREE.Vector3(-480, 322, -1520), size: 17 },
-  mimas: { pos: new THREE.Vector3(-262, 268, -1520), size: 15 },
-  iapetus: { pos: new THREE.Vector3(340, 372, -1520), size: 16 },
+  titan: { az: 0.10, el: 0.055, size: 26 },
+  enceladus: { az: -0.52, el: 0.045, size: 18 },
+  mimas: { az: -0.30, el: 0.030, size: 16 },
+  iapetus: { az: 0.40, el: 0.070, size: 17 },
 };
 
 /* ---------------- 场景 ---------------- */
@@ -221,9 +156,10 @@ export class SurfaceScene {
 
     this.scene = new THREE.Scene();
 
-    this.camera = new THREE.PerspectiveCamera(58, 1, 0.5, 16000);
+    // near/far 比例压到 4e5：远景是环（最远 48 万 km），近处是 200 km 外的云顶
+    this.camera = new THREE.PerspectiveCamera(58, 1, 10, FAR);
     this.camera.rotation.order = 'YXZ';
-    this.camera.position.set(0, EYE, 0);
+    this.camera.position.set(0, 0, 0);
 
     this.yaw = 0;
     this.pitch = 0;
@@ -231,133 +167,129 @@ export class SurfaceScene {
     this.targetPitch = 0;
     this.t = 0;
 
+    /* 知识标注锚点：仰角负数在地平线以上（地平线在 −4.67°），
+       环带在 −4.5° ~ 0° 之间，所以环的标注用 −2.2° */
+    const at = (azDeg, elDeg, dist) => {
+      const az = azDeg * (Math.PI / 180);
+      const el = elDeg * (Math.PI / 180);
+      return new THREE.Vector3(
+        Math.sin(az) * Math.cos(el) * dist,
+        Math.sin(el) * dist,
+        -Math.cos(az) * Math.cos(el) * dist
+      );
+    };
+
     this.anchorPoints = {
-      ring: new THREE.Vector3(-2200, 44, -3500),
-      wind: new THREE.Vector3(520, 130, -700),
-      temp: new THREE.Vector3(470, 300, -1100),
-      air: new THREE.Vector3(70, 600, -1000),
+      ring: at(16, -2.2, 6000),
+      wind: at(-16, -13.5, 900),
+      temp: at(11, -10.5, 1200),
+      air: at(-34, -4.2, 6000),
     };
     for (const [id, m] of Object.entries(MOON_SKY)) {
-      this.anchorPoints['moon:' + id] = m.pos;
+      this.anchorPoints['moon:' + id] = at(
+        (m.az * 180) / Math.PI,
+        (m.el * 180) / Math.PI,
+        90000
+      );
     }
 
     const col = (hex) => new THREE.Color(hex);
     this.uSun = { value: SUN_DIR.clone() };
     this.uSunCol = { value: col(C.sun) };
     this.uHaze = { value: col(C.haze) };
-    this.uSkyMid = { value: col(C.skyMid) };
-    this.uSkyLow = { value: col(C.skyHor) };
-    this.uSkyZen = { value: col(C.skyZen) };
     this.uTime = { value: 0 };
+    this.uCenter = { value: new THREE.Vector3(0, -R_EYE, 0) };
     this.uSunUV = { value: new THREE.Vector2(1, 0) };
 
-    this._buildSky();
+    this._buildStars();
     this._buildDeck();
-    this._buildWisps();
-    this._buildRingLine();
-    this._buildHorizonBand();
-    this._buildMist();
+    this._buildRings();
+    this._buildSun();
     this._buildSkyMoons();
-    this._buildParticles();
     this._buildPost();
 
+    this.noPost = new URLSearchParams(location.search).get('nopost') === '1';
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
 
-  /* ---------------- 天空 ---------------- */
+  /* ---------------- 星空 ---------------- */
 
-  _buildSky() {
-    this.skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
+  _buildStars() {
+    const N = 4200;
+    const pos = new Float32Array(N * 3);
+    const col = new Float32Array(N * 3);
+    const size = new Float32Array(N);
+    const rnd = (i, k) => hash(i * 12.9898 + k * 78.233, i * 39.346 + k * 11.135);
+
+    for (let i = 0; i < N; i++) {
+      // 球面均匀取点
+      const u = rnd(i, 1) * 2 - 1;
+      const phi = rnd(i, 2) * Math.PI * 2;
+      const s = Math.sqrt(Math.max(0, 1 - u * u));
+      pos[i * 3] = Math.cos(phi) * s * STAR_R;
+      pos[i * 3 + 1] = u * STAR_R;
+      pos[i * 3 + 2] = Math.sin(phi) * s * STAR_R;
+
+      // 色温：偏蓝到偏橙
+      const t = rnd(i, 3);
+      const b = 0.55 + rnd(i, 4) * 0.45;
+      col[i * 3] = (0.75 + 0.25 * t) * b;
+      col[i * 3 + 1] = (0.82 + 0.1 * (1 - Math.abs(t - 0.5) * 2)) * b;
+      col[i * 3 + 2] = (1.0 - 0.3 * t) * b;
+      size[i] = 1.2 + Math.pow(rnd(i, 5), 3) * 5.5;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
       depthWrite: false,
-      depthTest: false,
-      fog: false,
-      uniforms: {
-        uSun: this.uSun,
-        uSunCol: this.uSunCol,
-        uHaze: this.uHaze,
-        uSkyMid: this.uSkyMid,
-        uSkyLow: this.uSkyLow,
-        uSkyZen: this.uSkyZen,
-        uTime: this.uTime,
-      },
+      depthTest: true,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uTime: this.uTime },
       vertexShader: /* glsl */ `
-        varying vec3 vDir;
+        attribute float aSize;
+        varying vec3 vCol;
+        uniform float uTime;
         void main() {
-          vDir = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vCol = color;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          // 星点不随距离缩小：固定在无限远
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = aSize * (0.9 + 0.25 * sin(uTime * 1.3 + position.x * 0.01));
         }
       `,
       fragmentShader: /* glsl */ `
         precision highp float;
-        varying vec3 vDir;
-        uniform vec3 uSun, uSunCol, uHaze, uSkyMid, uSkyLow, uSkyZen;
-        uniform float uTime;
-
-        float h21(vec2 p) {
-          p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
-          return fract(p.x * p.y);
-        }
-
+        varying vec3 vCol;
         void main() {
-          vec3 d = normalize(vDir);
-          float h = d.y;
-
-          // 氢氦大气瑞利散射极弱：天空是"米黄 → 暗褐"，不是蓝的
-          vec3 col = mix(uSkyLow, uSkyMid, smoothstep(-0.02, 0.13, h));
-          col = mix(col, uSkyZen, smoothstep(0.04, 0.62, h));
-          col += uHaze * exp(-abs(h) * 16.0) * 0.30;
-          col += uSkyLow * exp(-abs(h) * 240.0) * 0.42;
-          // 地平线以下（云海远处的散射光）压暗一点，远景云带才有剪影可读
-          col = mix(vec3(0.16, 0.115, 0.085), col, smoothstep(-0.20, -0.005, h));
-
-          // 太阳：视直径 0.056°（1～2 像素）；周围是大范围前向散射光晕
-          float sd = max(dot(d, uSun), 0.0);
-          col += uSunCol * smoothstep(0.99990, 0.99996, sd) * 9.0;
-          col += uSunCol * pow(sd, 2400.0) * 1.7;
-          col += uSunCol * pow(sd, 110.0) * 0.55;
-          col += uSunCol * pow(sd, 9.0) * 0.075;
-
-          // 高处才有的星
-          vec2 sp = vec2(atan(d.z, d.x), asin(clamp(h, -1.0, 1.0))) * 170.0;
-          float star = step(0.9975, h21(floor(sp) + 2.7));
-          float tw = 0.65 + 0.35 * sin(uTime * 1.7 + h21(floor(sp)) * 30.0);
-          col += vec3(0.85, 0.88, 1.0) * star * tw * smoothstep(0.16, 0.5, h) * 0.45;
-
-          gl_FragColor = vec4(col, 1.0);
+          vec2 d = gl_PointCoord - 0.5;
+          float r = length(d);
+          if (r > 0.5) discard;
+          float a = pow(1.0 - r * 2.0, 2.2);
+          gl_FragColor = vec4(vCol * 1.15, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
       `,
     });
+    mat.vertexColors = true;
 
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(7000, 48, 32), this.skyMat);
-    this.sky.frustumCulled = false;
-    this.sky.renderOrder = -10;
-    this.scene.add(this.sky);
+    this.stars = new THREE.Points(geo, mat);
+    this.stars.frustumCulled = false;
+    this.stars.renderOrder = -5;
+    this.scene.add(this.stars);
   }
 
-  /* ---------------- 云海：纬向云带 ---------------- */
+  /* ---------------- 云顶（球面） ---------------- */
 
   _buildDeck() {
-    const SEG = 256;
-    const geo = new THREE.PlaneGeometry(DECK_SIZE, DECK_SIZE, SEG, SEG);
-    geo.rotateX(-Math.PI / 2);
-
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      // 极缓的云涌：只为让地平线不是一条几何直线
-      const swell = fbm(x * 0.00055 + 11.3, z * 0.0021 + 4.7, 3);
-      let hgt = (swell - 0.5) * 26;
-      const d = Math.hypot(x, z);
-      hgt *= 0.35 + 0.65 * Math.min(1, Math.max(0, (d - 120) / 600));
-      pos.setY(i, hgt - 1.5);
-    }
-    geo.computeVertexNormals();
+    const geo = new THREE.SphereGeometry(R_EQ, 192, 128);
+    geo.translate(0, -R_EYE, 0);
 
     const mat = new THREE.ShaderMaterial({
       toneMapped: true,
@@ -365,8 +297,7 @@ export class SurfaceScene {
         uSun: this.uSun,
         uSunCol: this.uSunCol,
         uHaze: this.uHaze,
-        uSkyMid: this.uSkyMid,
-        uSkyLow: this.uSkyLow,
+        uCenter: this.uCenter,
         uTime: this.uTime,
         uHi: { value: new THREE.Color(C.hi) },
         uMid: { value: new THREE.Color(C.mid) },
@@ -387,7 +318,7 @@ export class SurfaceScene {
         varying vec3 vWorld;
         varying vec3 vNormal;
 
-        uniform vec3 uSun, uSunCol, uHaze, uSkyMid, uSkyLow;
+        uniform vec3 uSun, uSunCol, uHaze, uCenter;
         uniform vec3 uHi, uMid, uBelt;
         uniform float uTime;
 
@@ -405,60 +336,53 @@ export class SurfaceScene {
         float fbm2(vec2 p) {
           float s = 0.0, a = 0.5;
           mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-          for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = rot * p * 2.03; a *= 0.5; }
+          for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = rot * p * 2.03; a *= 0.5; }
           return s;
         }
 
         void main() {
-          vec2 p = vWorld.xz;
-          // 风：赤道急流 ~400 m/s，画面里按比例缩小
-          vec2 flow = vec2(uTime * 24.0, uTime * 1.0);
+          vec3 rel = vWorld - uCenter;
+          vec3 n = normalize(rel);
 
-          /* 纬向云带：土星云顶的主结构是东西向长条，但对比度极低（真实就这样），
-             再叠一层沿 x 缓慢起伏的相位，避免变成"直条纹" */
-          float warp = fbm2(p * 0.0009 + 4.1);
-          float zc = p.y + (warp - 0.5) * 2400.0 + sin(p.x * 0.00021 + 1.3) * 380.0;
-          float bands = sin(zc * 0.00085) * 0.5
-                      + sin(zc * 0.0027 + 1.7) * 0.3
-                      + sin(zc * 0.0093 + 3.4) * 0.2;
+          // 行星坐标：纬度 + 经度。纬向云带沿经度拉长
+          float lat = asin(clamp(n.y, -1.0, 1.0));
+          float lon = atan(rel.z, rel.x);
 
-          // 细絮：东西向拉长
-          float w1 = fbm2((p - flow) * vec2(0.0026, 0.0092));
-          float w2 = fbm2((p - flow * 1.6) * vec2(0.0048, 0.0360) + 7.7);
+          // 三档波长的纬向带（真实土星就是这种低对比条带）
+          float bands = sin(lat * 420.0) * 0.5 + sin(lat * 960.0 + 1.3) * 0.3 + sin(lat * 2100.0 + 2.7) * 0.2;
+          // 纬向拉长的细絮
+          float w1 = fbm2(vec2(lon * 520.0 + uTime * 0.06, lat * 2600.0));
+          float w2 = fbm2(vec2(lon * 1700.0 + uTime * 0.10, lat * 8200.0) + 7.7);
 
-          float alb = 0.52 + bands * 0.006 + (w1 - 0.5) * 0.022 + (w2 - 0.5) * 0.014;
-
-          // 轻微法线起伏（不要做出沙丘那种颗粒感）
-          float e = 9.0;
-          float h0 = fbm2((p - flow) * vec2(0.0026, 0.0092));
-          float hx = fbm2((p - flow + vec2(e, 0.0)) * vec2(0.0026, 0.0092));
-          float hz = fbm2((p - flow + vec2(0.0, e)) * vec2(0.0026, 0.0092));
-          vec3 n = normalize(vNormal + vec3(-(hx - h0) * 0.35, 0.0, -(hz - h0) * 0.9));
+          float alb = 0.54 + bands * 0.06 + (w1 - 0.5) * 0.14 + (w2 - 0.5) * 0.08;
 
           vec3 L = normalize(uSun);
           vec3 V = normalize(cameraPosition - vWorld);
           float ndl = max(dot(n, L), 0.0);
 
           vec3 albedo = mix(uBelt, uHi, clamp(alb, 0.0, 1.0));
-          albedo = mix(albedo, uMid, 0.35);
+          albedo = mix(albedo, uMid, 0.3);
 
-          // 太阳只有 5.7° 高：直射很弱，近处云海几乎全暗——画面需要这个"暗下沿"
-          vec3 col = albedo * (uSunCol * ndl * 0.35 + mix(uSkyLow, uSkyMid, 0.55) * 0.03);
-          col += uSunCol * pow(ndl, 2.5) * 0.05;
+          /* 太阳只有 13.8° 高：云顶本身是暗的（1 bar 处辐照度是地球的 1/92）。
+             画面里的亮度全部来自临边散射光和环，云面只留一层暗底 + 极淡的条带。 */
+          float sunSide = 0.55 + 0.45 * max(dot(normalize(vec3(L.x, 0.0, L.z)), normalize(vec3(-V.x, 0.0, -V.z))), 0.0);
+          vec3 col = albedo * (0.030 + 0.05 * ndl) * sunSide * clamp(0.75 + 0.45 * bands + 0.3 * (w1 - 0.5), 0.25, 1.35);
 
-          // 大气透视：近处暗、远处被散射光吃掉——整幅画面的明暗结构靠这个
-          float dist = length(vWorld - cameraPosition);
-          float k = 1.0 - exp(-dist * 0.00024);
+          /* 临边辉光直接按"视线俯角"给，不依赖曲面法线：
+             俯角 0° = 视线水平，越接近地平线（俯角 ≈ 4.67°）穿过的大气越厚，
+             颜色越暖越亮；往下看则是背光的暗云顶。 */
+          float dep = asin(clamp(-normalize(vWorld - cameraPosition).y, -1.0, 1.0));
+          // 地平线的俯角：sqrt(2h/R) ≈ 4.67e-2 rad（200 km 高度）
+          float horizonDep = 0.0813;
+          vec3 hazeGlow = uHaze * (0.55 + 1.0 * pow(max(dot(-V, L), 0.0), 2.0));
 
-          // 朝太阳方位的前向散射亮带（真实存在，只在远处明显）
-          float azP = atan(vWorld.x - cameraPosition.x, -(vWorld.z - cameraPosition.z));
-          float azS = atan(L.x, -L.z);
-          float align = pow(max(cos(azP - azS), 0.0), 5.0);
-          col += uSunCol * align * 0.95 * smoothstep(0.15, 0.9, k);
+          // 地平线往下 4° 左右是厚大气：亮，但别糊成一大片
+          float haze = pow(1.0 - smoothstep(horizonDep + 0.002, horizonDep + 0.30, dep), 1.5);
+          col = mix(col, hazeGlow * 0.85, clamp(haze * 0.9, 0.0, 1.0));
 
-          float fwd = pow(max(dot(-V, L), 0.0), 2.5);
-          vec3 hazeCol = mix(uHaze, uSunCol, 0.30 + 0.70 * fwd) * 0.9;
-          col = mix(col, hazeCol, clamp(pow(k, 1.8), 0.0, 0.97));
+          // 临边那一条亮线（大气顶与真空的分界）
+          float limbLine = exp(-pow((dep - horizonDep) / 0.0045, 2.0));
+          col += hazeGlow * limbLine * 1.9;
 
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -472,141 +396,85 @@ export class SurfaceScene {
     this.scene.add(this.deck);
   }
 
-  /* ---------------- 云体：大块、分层、按伪法线打光 ---------------- */
+  /* ---------------- 大气临边辉光 ---------------- */
 
-  _cloudMaterial(tex, opacity) {
+  _buildAtmosphere() {
+    const geo = new THREE.SphereGeometry(R_EQ + 70, 160, 96);
+    geo.translate(0, -R_EYE, 0);
+
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.AdditiveBlending,
+      side: THREE.FrontSide,
+      uniforms: {
+        uSun: this.uSun,
+        uSunCol: this.uSunCol,
+        uHaze: this.uHaze,
+        uCenter: this.uCenter,
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorld;
+        varying vec3 vNormal;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorld = wp.xyz;
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        varying vec3 vWorld;
+        varying vec3 vNormal;
+        uniform vec3 uSun, uSunCol, uHaze, uCenter;
+
+        void main() {
+          vec3 n = normalize(vWorld - uCenter);
+          vec3 V = normalize(cameraPosition - vWorld);
+          vec3 L = normalize(uSun);
+
+          // 只有擦边的薄薄一圈亮：这是卡西尼影像里最标志性的 limb haze
+          float grazing = pow(1.0 - abs(dot(n, V)), 6.0);
+          float sunlit = 0.35 + 0.9 * pow(max(dot(n, L), 0.0), 1.5);
+          vec3 col = mix(uHaze, uSunCol, 0.35) * grazing * sunlit * 2.2;
+
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+
+    this.atmo = new THREE.Mesh(geo, mat);
+    this.atmo.frustumCulled = false;
+    this.atmo.renderOrder = 1;
+    this.scene.add(this.atmo);
+  }
+
+  /* ---------------- 环 ---------------- */
+
+  _ringMaterial(inner, outer, opts = {}) {
     return new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       depthTest: true,
-      fog: false,
-      uniforms: {
-        uMap: { value: tex },
-        uSunCol: this.uSunCol,
-        uHaze: this.uHaze,
-        uSun: this.uSun,
-        uSunUV: this.uSunUV,
-        uOpacity: { value: opacity },
-        uLit: { value: new THREE.Color('#e2c9a2') },
-        uDim: { value: new THREE.Color('#221a14') },
-        uSize: { value: new THREE.Vector2(1, 1) },
-      },
-      vertexShader: /* glsl */ `
-        uniform vec2 uSize;
-        varying vec2 vUv;
-        varying vec3 vWorld;
-        void main() {
-          vUv = uv;
-          vec4 origin = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          vWorld = origin.xyz;
-          vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          mv.xy += position.xy * uSize;
-          gl_Position = projectionMatrix * mv;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        precision highp float;
-        varying vec2 vUv;
-        varying vec3 vWorld;
-
-        uniform sampler2D uMap;
-        uniform vec3 uSunCol, uHaze, uSun;
-        uniform vec2 uSunUV;
-        uniform float uOpacity;
-        uniform vec3 uLit, uDim;
-
-        void main() {
-          float a = texture2D(uMap, vUv).a;
-          if (a < 0.02) discard;
-          a = smoothstep(0.14, 0.60, a);
-
-          // alpha 的梯度当伪法线：云体内部平，迎光边缘朝太阳、背光边缘朝反向
-          float d = 0.006;
-          float hx = texture2D(uMap, vUv + vec2(d, 0.0)).a - texture2D(uMap, vUv - vec2(d, 0.0)).a;
-          float hy = texture2D(uMap, vUv + vec2(0.0, d)).a - texture2D(uMap, vUv - vec2(0.0, d)).a;
-          vec3 n = normalize(vec3(-hx * 6.5, -hy * 6.5, 1.0));
-          vec3 L = normalize(vec3(uSunUV.x, uSunUV.y, 0.5));
-
-          float ndl = dot(n, L);
-          float lit = smoothstep(-0.45, 0.85, ndl);
-          vec3 col = mix(uDim, uLit, lit);
-          col += uSunCol * pow(max(ndl, 0.0), 2.4) * 0.7;
-
-          // 云底暗、云顶亮
-          col *= 0.40 + 0.66 * smoothstep(0.0, 0.95, vUv.y);
-
-          // 距离雾：远处的云堤化在地平线的光里
-          float dist = length(vWorld - cameraPosition);
-          float fog = 1.0 - exp(-dist * 0.00015);
-          vec3 V = normalize(vWorld - cameraPosition);
-          float fwd = pow(max(dot(-V, normalize(uSun)), 0.0), 3.0);
-          vec3 fogCol = mix(uHaze, uSunCol, 0.3 + 0.7 * fwd) * 0.9;
-          col = mix(col, fogCol, clamp(fog, 0.0, 0.93));
-
-          gl_FragColor = vec4(col, a * uOpacity);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `,
-    });
-  }
-
-  _buildWisps() {
-    this.wisps = [];
-    const rnd = (i) => hash(i * 3.71, i * 8.13);
-    const geo = new THREE.PlaneGeometry(1, 1, 1, 1);
-    const texs = [
-      makeCloudTexture(1.7, { freq: 4.2 }),
-      makeCloudTexture(4.3, { freq: 3.6, thr0: 0.3, thr1: 0.54 }),
-      makeCloudTexture(9.1, { freq: 5.0 }),
-    ];
-
-    const put = (az, dist, w, h, y, op) => {
-      const i = this.wisps.length;
-      const mat = this._cloudMaterial(texs[i % 3], op);
-      mat.uniforms.uSize.value.set(w, h);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(Math.sin(az) * dist, y, -Math.cos(az) * dist);
-      mesh.renderOrder = 2;
-      mesh.frustumCulled = false;
-      this.scene.add(mesh);
-      this.wisps.push({
-        mesh,
-        baseX: mesh.position.x,
-        drift: 1.5 + rnd(i + 3) * 4,
-        phase: rnd(i + 5) * 6.28,
-      });
-    };
-
-    /* 地平线上的几层云堤：只为打散那条几何地平线，
-       不做满屏云团——土星云顶本来就不是地球那种积云 */
-    put(-0.55, 3000, 5200, 620, 20, 0.55);
-    put(0.62, 3600, 6000, 700, 10, 0.5);
-    put(-1.65, 2700, 4600, 560, 60, 0.45);
-    put(1.75, 4200, 6800, 760, -20, 0.4);
-    put(0.05, 4400, 7200, 820, 40, 0.38);
-  }
-
-  /* ---------------- 环：赤道云顶只能看到一条贴地平线的亮线 ---------------- */
-
-  _buildRingLine() {
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      depthTest: true,
-      fog: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       uniforms: {
         uSun: this.uSun,
         uSunCol: this.uSunCol,
         uRingCol: { value: new THREE.Color(C.ring) },
+        uDarkCol: { value: new THREE.Color(C.ringDark) },
+        uInner: { value: inner },
+        uOuter: { value: outer },
+        uOpacity: { value: opts.opacity ?? 1 },
+        uIsE: { value: opts.isE ? 1 : 0 },
       },
       vertexShader: /* glsl */ `
-        varying vec2 vUv;
         varying vec3 vWorld;
         void main() {
-          vUv = uv;
           vec4 wp = modelMatrix * vec4(position, 1.0);
           vWorld = wp.xyz;
           gl_Position = projectionMatrix * viewMatrix * wp;
@@ -614,126 +482,120 @@ export class SurfaceScene {
       `,
       fragmentShader: /* glsl */ `
         precision highp float;
-        varying vec2 vUv;
         varying vec3 vWorld;
-        uniform vec3 uSun, uSunCol, uRingCol;
+
+        uniform vec3 uSun, uSunCol, uRingCol, uDarkCol;
+        uniform float uInner, uOuter, uOpacity, uIsE;
+
+        // 1D 噪声：环里的细环（ringlets）
+        float h11(float x) {
+          return fract(sin(x * 127.1) * 43758.5453);
+        }
+        float n11(float x) {
+          float i = floor(x), f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(h11(i), h11(i + 1.0), f);
+        }
 
         void main() {
+          float r = length(vWorld.xz);
+          float t = clamp((r - uInner) / (uOuter - uInner), 0.0, 1.0);
+
+          /* 光学厚度剖面（D/C/B/卡西尼缝/A/F/E）按真实半径归一化到这张几何上 */
+          float rD = 66900.0, rC = 74658.0, rB = 117580.0, rCass = 122170.0, rA = 136775.0, rF = 140180.0;
+          float rE = 480000.0;
+          float alpha;
+
+          if (uIsE > 0.5) {
+            // E 环：极稀薄，靠距离衰减
+            alpha = 0.055 * smoothstep(180000.0, 240000.0, r) * (1.0 - smoothstep(400000.0, rE, r));
+          } else {
+            float d = (r - rD) / (rE - rD); // 0..1（不含 E）
+            if (r < rC) alpha = 0.05;
+            else if (r < rB) alpha = 0.30;
+            else if (r < rCass) alpha = 0.95;
+            else if (r < rA) alpha = 0.10;
+            else if (r <= rF) alpha = 0.55;
+            else alpha = 0.0;
+
+            // 卡西尼缝、恩克缝、以及细环纹理
+            if (r > rCass - 700.0 && r < rCass) alpha *= 0.25;
+            if (r > 133424.0 && r < 133800.0) alpha *= 0.2; // Encke gap
+            alpha *= 0.82 + 0.18 * n11(r * 0.004);
+            alpha *= 0.9 + 0.1 * n11(r * 0.02);
+            alpha *= smoothstep(rD, rD + 900.0, r) * (1.0 - smoothstep(rF - 300.0, rF + 500.0, r));
+          }
+
+          // 前向散射：朝太阳方向看，环粒子的亮度明显提高
           vec3 L = normalize(uSun);
-          float az = atan(vWorld.x, -vWorld.z);
-          float sunAz = atan(L.x, -L.z);
-          float dAz = abs(mod(az - sunAz + 3.14159265, 6.2831853) - 3.14159265);
-          float sunward = pow(max(cos(dAz), 0.0), 1.5);
+          vec3 V = normalize(cameraPosition - vWorld);
+          float fwd = pow(max(dot(-V, L), 0.0), 2.0);
+          vec3 col = mix(uDarkCol, uRingCol, 0.35 + 0.65 * (0.5 + 0.5 * dot(normalize(vWorld), L)));
+          col = mix(col, uSunCol, 0.25 + 0.6 * fwd);
+          col *= 0.55 + 1.5 * fwd;
 
-          float y = vUv.y;
-          float core = exp(-pow((y - 0.5) * 20.0, 2.0));
-          float glow = exp(-pow((y - 0.5) * 1.15, 2.0)) * 1.1;
-          float bright = 0.30 + 1.0 * sunward;
-
-          float bands = 0.85 + 0.15 * sin(az * 37.0 + 1.7) * sin(az * 11.0);
-          vec3 col = mix(uRingCol, uSunCol, sunward * 0.4) * (core * 9.0 + glow) * bright * bands;
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(col, clamp(alpha * uOpacity, 0.0, 1.0));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
       `,
     });
-
-    this.ringLine = new THREE.Mesh(
-      new THREE.CylinderGeometry(RING_R, RING_R, 90, 160, 1, true),
-      mat
-    );
-    this.ringLine.position.y = EYE + 4;
-    this.ringLine.renderOrder = 1;
-    this.scene.add(this.ringLine);
   }
 
-  /* ---------------- 地平线雾幕：把云海与天空的接缝化开 ---------------- */
+  _buildRings() {
+    const mk = (inner, outer, opts) => {
+      const geo = new THREE.RingGeometry(inner, outer, 720, 12);
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, this._ringMaterial(inner, outer, opts));
+      mesh.position.y = RING_PLANE_Y;
+      mesh.renderOrder = 2;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      return mesh;
+    };
 
-  _buildHorizonBand() {
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      depthTest: true,
-      fog: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uSun: this.uSun,
-        uSunCol: this.uSunCol,
-        uHaze: this.uHaze,
-        uSkyLow: this.uSkyLow,
-      },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        varying vec3 vWorld;
-        void main() {
-          vUv = uv;
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorld = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        precision highp float;
-        varying vec2 vUv;
-        varying vec3 vWorld;
-        uniform vec3 uSun, uSunCol, uHaze, uSkyLow;
-
-        void main() {
-          vec3 L = normalize(uSun);
-          float az = atan(vWorld.x, -vWorld.z);
-          float sunAz = atan(L.x, -L.z);
-          float dAz = abs(mod(az - sunAz + 3.14159265, 6.2831853) - 3.14159265);
-          float sunward = pow(max(cos(dAz), 0.0), 1.4);
-
-          // 上下对称的一层薄雾：中间最亮，把地平线糊开
-          float y = abs(vUv.y - 0.5) * 2.0;
-          float band = exp(-y * 5.5) * 0.55 + exp(-y * 1.6) * 0.18;
-          vec3 col = mix(uHaze, uSkyLow, 0.25) * (0.35 + 0.9 * sunward) * band;
-          gl_FragColor = vec4(col, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `,
-    });
-
-    this.horizonBand = new THREE.Mesh(
-      new THREE.CylinderGeometry(6800, 6800, 1500, 96, 1, true),
-      mat
-    );
-    this.horizonBand.position.y = EYE;
-    this.horizonBand.renderOrder = 3;
-    this.scene.add(this.horizonBand);
+    this.ringMain = mk(66900, RING.f, { opacity: 1 });
+    this.ringE = mk(180000, RING.eOut, { opacity: 1, isE: true });
   }
 
-  /* ---------------- 远景霾 ---------------- */
+  /* ---------------- 太阳 ---------------- */
 
-  _buildMist() {
-    const tex = makeSoftTexture();
-    this.mist = [];
-    const rnd = (i) => hash(i * 3.9, i * 7.3);
-    for (let i = 0; i < 4; i++) {
-      const sprite = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: tex,
-          color: 0xffe9c6,
-          transparent: true,
-          opacity: 0.016 + rnd(i) * 0.012,
-          depthWrite: false,
-          depthTest: true,
-          blending: THREE.AdditiveBlending,
-          fog: false,
-        })
-      );
-      const az = (rnd(i + 1) - 0.5) * 2.8;
-      const dist = 4000 + rnd(i + 2) * 2200;
-      sprite.position.set(Math.sin(az) * dist, 150 + rnd(i + 3) * 180, -Math.cos(az) * dist);
-      sprite.scale.set(5600 + rnd(i + 4) * 2000, 260 + rnd(i + 5) * 200, 1);
-      sprite.renderOrder = 0;
-      this.scene.add(sprite);
-      this.mist.push({ sprite, baseX: sprite.position.x, drift: 2 + rnd(i) * 3 });
-    }
+  _buildSun() {
+    const tex = makeGlowTexture();
+    this.sunGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: tex,
+        color: 0xfff1d6,
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+        blending: THREE.AdditiveBlending,
+        opacity: 0.9,
+        fog: false,
+      })
+    );
+    this.sunGlow.position.copy(SUN_DIR).multiplyScalar(STAR_R * 0.8);
+    this.sunGlow.scale.setScalar(260000);
+    this.sunGlow.renderOrder = 6;
+    this.scene.add(this.sunGlow);
+
+    this.sunCore = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: tex,
+        color: 0xfffdf4,
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+        blending: THREE.AdditiveBlending,
+        opacity: 1,
+        fog: false,
+      })
+    );
+    this.sunCore.position.copy(SUN_DIR).multiplyScalar(STAR_R * 0.8 - 1000);
+    // 视直径 0.056°：在 3e6 km 的距离上约 2,900 km
+    this.sunCore.scale.setScalar(4200);
+    this.sunCore.renderOrder = 7;
+    this.scene.add(this.sunCore);
   }
 
   _buildSkyMoons() {
@@ -748,46 +610,16 @@ export class SurfaceScene {
           depthWrite: false,
           depthTest: false,
           blending: THREE.AdditiveBlending,
-          opacity: 0.75,
+          opacity: 0.8,
           fog: false,
         })
       );
-      sprite.position.copy(m.pos);
-      sprite.scale.set(m.size, m.size, 1);
-      sprite.renderOrder = 4;
+      sprite.position.copy(this.anchorPoints['moon:' + id]);
+      sprite.scale.setScalar(m.size * 46);
+      sprite.renderOrder = 5;
       this.scene.add(sprite);
       this.moonSprites[id] = sprite;
     }
-  }
-
-  _buildParticles() {
-    const N = 700;
-    const pos = new Float32Array(N * 3);
-    const rnd = (k) => hash(k * 1.7, k * 9.1);
-    for (let i = 0; i < N; i++) {
-      pos[i * 3] = (rnd(i) - 0.5) * 1200;
-      pos[i * 3 + 1] = 4 + rnd(i + 1) * 240;
-      pos[i * 3 + 2] = -40 - rnd(i + 2) * 1100;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-
-    this.particles = new THREE.Points(
-      geo,
-      new THREE.PointsMaterial({
-        size: 2.4,
-        map: makeDotTexture(),
-        color: 0xffe6c4,
-        transparent: true,
-        opacity: 0.22,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        sizeAttenuation: true,
-        fog: false,
-      })
-    );
-    this.particles.renderOrder = 3;
-    this.scene.add(this.particles);
   }
 
   /* ---------------- 后期 ---------------- */
@@ -813,7 +645,7 @@ export class SurfaceScene {
       depthTest: false,
       depthWrite: false,
       toneMapped: false,
-      uniforms: { tSrc: { value: null }, uThreshold: { value: 1.0 }, uKnee: { value: 0.9 } },
+      uniforms: { tSrc: { value: null }, uThreshold: { value: 1.3 }, uKnee: { value: 0.8 } },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
         void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
@@ -868,7 +700,7 @@ export class SurfaceScene {
         uSunOn: { value: 0 },
         uRes: { value: new THREE.Vector2(1, 1) },
         uTime: { value: 0 },
-        uBloom: { value: 0.38 },
+        uBloom: { value: 0.16 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -886,8 +718,6 @@ export class SurfaceScene {
           p += dot(p, p + 19.19);
           return fract(p.x * p.y);
         }
-
-        // 渲染到 render target 时 three 不做色调映射，线性 HDR 的曝光统一放这里
         vec3 aces(vec3 x) {
           return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
         }
@@ -897,7 +727,7 @@ export class SurfaceScene {
           vec2 d = uv - 0.5;
           float r2 = dot(d, d);
 
-          float ca = 0.0014 * r2;
+          float ca = 0.0016 * r2;
           vec3 col;
           col.r = texture2D(tScene, uv + d * ca).r;
           col.g = texture2D(tScene, uv).g;
@@ -905,43 +735,42 @@ export class SurfaceScene {
 
           col += texture2D(tBloom, uv).rgb * uBloom;
 
-          // 太阳光束
+          // 太阳光束（穿过环缝/大气时的那种放射感）
           if (uSunOn > 0.001) {
-            vec2 dir = (uSunScreen - uv) * 0.55;
+            vec2 dir = (uSunScreen - uv) * 0.5;
             vec3 rays = vec3(0.0);
             float w = 0.0;
-            for (int i = 0; i < 16; i++) {
-              float t = float(i) / 15.0;
-              float ww = pow(1.0 - t, 2.6);
+            for (int i = 0; i < 20; i++) {
+              float t = float(i) / 19.0;
+              float ww = pow(1.0 - t, 2.8);
               rays += texture2D(tBright, uv + dir * t).rgb * ww;
               w += ww;
             }
             rays /= max(w, 0.001);
-            col += rays * vec3(1.0, 0.84, 0.58) * 0.45 * uSunOn;
+            float sunNear = smoothstep(1.15, 0.10, length(uv - uSunScreen));
+            col += rays * vec3(1.0, 0.85, 0.62) * 0.30 * uSunOn * sunNear;
           }
 
-          // 横向光斑（很轻）
+          // 横向光斑
           vec3 streak = vec3(0.0);
-          for (int i = 1; i <= 5; i++) {
-            float o = float(i) * 0.010;
+          for (int i = 1; i <= 6; i++) {
+            float o = float(i) * 0.011;
             streak += texture2D(tBloom, uv + vec2(o, 0.0)).rgb;
             streak += texture2D(tBloom, uv - vec2(o, 0.0)).rgb;
           }
-          col += streak * vec3(0.35, 0.30, 0.42) * 0.03 * uSunOn;
+          col += streak * vec3(0.32, 0.28, 0.40) * 0.045 * uSunOn;
 
-          col *= 0.96;
+          col *= 1.02;
           col = aces(max(col, 0.0));
 
-          // 调色：暖高光、压暗部、略提饱和
-          col *= vec3(1.05, 1.0, 0.94);
-          col = mix(col, vec3(1.0, 0.93, 0.82) * max(max(col.r, col.g), col.b), 0.13);
+          col *= vec3(1.04, 1.0, 0.95);
           float l = dot(col, vec3(0.299, 0.587, 0.114));
-          col = mix(vec3(l), col, 1.1);
-          col = col * 0.97 + vec3(0.010, 0.008, 0.011);
+          col = mix(vec3(l), col, 1.08);
+          col = col * 0.97 + vec3(0.006, 0.006, 0.010);
 
           float vig = smoothstep(0.95, 0.25, r2 * 1.5);
-          col *= mix(0.68, 1.0, vig);
-          col += (h21(uv * uRes + uTime * 61.0) - 0.5) * 0.021;
+          col *= mix(0.70, 1.0, vig);
+          col += (h21(uv * uRes + uTime * 61.0) - 0.5) * 0.020;
 
           gl_FragColor = vec4(max(col, 0.0), 1.0);
           #include <colorspace_fragment>
@@ -985,9 +814,9 @@ export class SurfaceScene {
     u.uTime.value = this.t;
     u.uRes.value.set(this.rtScene.width, this.rtScene.height);
 
-    const sp = SUN_DIR.clone().multiplyScalar(4000).add(this.camera.position);
+    const sp = SUN_DIR.clone().multiplyScalar(STAR_R * 0.8).add(this.camera.position);
     sp.project(this.camera);
-    const onScreen = sp.z < 1 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3;
+    const onScreen = sp.z < 1 && Math.abs(sp.x) < 1.4 && Math.abs(sp.y) < 1.4;
     u.uSunScreen.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5);
     u.uSunOn.value = onScreen ? 1.0 : 0.0;
 
@@ -1028,33 +857,21 @@ export class SurfaceScene {
     this.yaw += (this.targetYaw - this.yaw) * k;
     this.pitch += (this.targetPitch - this.pitch) * k;
 
-    // 悬浮感：上下浮 + 极慢的呼吸式偏航 + 一点侧倾
-    const bob = Math.sin(this.t * 0.62) * 0.3 + Math.sin(this.t * 0.23 + 1.1) * 0.14;
-    this.camera.position.set(0, EYE + bob, 0);
-    this.camera.rotation.x = this.pitch - 0.05 + Math.sin(this.t * 0.19) * 0.0045;
-    this.camera.rotation.y = this.yaw + Math.sin(this.t * 0.14) * 0.008;
-    this.camera.rotation.z = Math.sin(this.t * 0.11 + 0.6) * 0.005;
+    // 悬浮感：极慢的起伏 + 呼吸式偏航 + 一点点侧倾
+    const bob = Math.sin(this.t * 0.5) * 0.05 + Math.sin(this.t * 0.19 + 1.1) * 0.03;
+    this.camera.position.set(0, bob, 0);
+    this.camera.rotation.x = this.pitch - 0.02 + Math.sin(this.t * 0.17) * 0.004;
+    this.camera.rotation.y = this.yaw + Math.sin(this.t * 0.13) * 0.006;
+    this.camera.rotation.z = Math.sin(this.t * 0.09 + 0.6) * 0.004;
 
-    this.sky.position.copy(this.camera.position);
-    this.ringLine.position.x = this.camera.position.x;
-    this.horizonBand.position.x = this.camera.position.x;
+    this.stars.position.copy(this.camera.position);
 
-    for (const w of this.wisps) {
-      w.mesh.position.x = w.baseX + Math.sin(this.t * 0.02 * w.drift + w.phase) * w.drift * 20;
+    if (this.noPost) {
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
+    } else {
+      this._renderPost();
     }
-    for (const m of this.mist) {
-      m.sprite.position.x = m.baseX + Math.sin(this.t * 0.02 + m.drift) * 40;
-    }
-
-    const pos = this.particles.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i) + dt * 40;
-      if (x > 600) x -= 1200;
-      pos.setX(i, x);
-    }
-    pos.needsUpdate = true;
-
-    this._renderPost();
   }
 
   /* ---------- 投影 ---------- */
@@ -1083,7 +900,7 @@ export class SurfaceScene {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
 
-    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    const pr = Math.min(window.devicePixelRatio || 1, 1.5);
     const rw = Math.max(2, Math.floor(w * pr));
     const rh = Math.max(2, Math.floor(h * pr));
     this.rtScene.setSize(rw, rh);
