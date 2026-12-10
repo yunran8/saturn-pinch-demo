@@ -36,7 +36,6 @@ const els = {
   titleEn: $('viewEn'),
   hintbar: $('hintbar'),
   hint: $('hint'),
-  deeper: $('deeper'),
   panel: $('panel'),
   cam: $('cam'),
   skel: $('skel'),
@@ -475,71 +474,6 @@ function applyView(next) {
 
 /** 每一层的中文名（"往下"按钮和标题共用） */
 const LAYER_LABEL = { top: '云顶', below: '云下', under: '云下', ground: '地表' };
-
-/**
- * 画"往下"的入口：当前层如果还有更深的一层，就给一颗贴在星球下方（或画面底部）的按钮。
- * 这是用户最直接要的东西——近景层里不再只有"退回太阳系"。
- */
-function updateDeeper() {
-  const el = els.deeper;
-  if (!el) return;
-  const chain = viewChain(activePlanet?.id);
-  const cur = chain.indexOf(viewMode);
-  const next = cur >= 0 ? chain[cur + 1] : null;
-  const dead =
-    !next ||
-    viewMode === 'space' ||
-    viewMode === 'titan' ||
-    viewSwitching ||
-    (viewMode === 'ground' && groundPinned);
-  if (dead) {
-    el.hidden = true;
-    return;
-  }
-
-  const label = LAYER_LABEL[next] ?? '下一层';
-  if (el.dataset.label !== label) {
-    el.dataset.label = label;
-    el.innerHTML = '往下 · ' + label + '<span class="ch">↓</span>';
-  }
-  el.hidden = false;
-
-  let x = view.w / 2;
-  let y = view.h - 122;
-  if (viewMode === 'closeup' || viewMode === 'planet') {
-    const sc = viewMode === 'closeup' ? surface : closeupScene;
-    const p = sc && sc.hitTest ? sc.hitTest(-9999, -9999) : null;
-    if (p && Number.isFinite(p.cx) && p.reach > 0) {
-      // 贴在星球盘面下方；星球太大（占满屏）时就落到画面底部
-      const yy = p.cy + p.reach + 42;
-      x = Math.min(Math.max(p.cx, 120), view.w - 120);
-      y = Math.min(yy, view.h - 122);
-    }
-  }
-  // 近景层里卫星就浮在星球下方，别让按钮盖在月球脸上
-  if ((viewMode === 'closeup' || viewMode === 'planet') && closeupScene) {
-    const others = (activePlanet?.moons ?? [])
-      .map((m) => {
-        const sc2 = viewMode === 'closeup' ? surface : closeupScene;
-        return typeof sc2.project === 'function' ? sc2.project('moon:' + m.id) : null;
-      })
-      .filter((p) => p && p.visible);
-    const clash = (tx, ty) => others.some((p) => Math.hypot(p.x - tx, p.y - ty) < 118);
-    if (clash(x, y)) {
-      const cands = [
-        [x + 230, y], [x - 230, y], [x, y + 96], [x + 230, y + 96], [view.w / 2, view.h - 126],
-      ];
-      for (const [cx2, cy2] of cands) {
-        if (!clash(cx2, cy2) && cx2 > 90 && cx2 < view.w - 90 && cy2 < view.h - 90) {
-          x = cx2;
-          y = cy2;
-          break;
-        }
-      }
-    }
-  }
-  el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, 0)`;
-}
 
 /** 当前该用哪个场景做投影（卫星位置 / 标注） */
 function activeScene() {
@@ -1068,15 +1002,6 @@ window.addEventListener('pointerdown', (e) => {
   if (done) cmdLockUntil = now + 500;
 });
 
-els.deeper?.addEventListener('click', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  const lv = scene.settledLevel;
-  if (lv < 1) return;
-  doOpen();
-  cmdLockUntil = performance.now() + 600;
-});
-
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 
 window.addEventListener('keydown', (e) => {
@@ -1433,7 +1358,6 @@ function tick(now) {
 
   const lv = scene.settledLevel;
   syncCard(lv);
-  updateDeeper();
 
   // 准星
   const reticleOn = mode !== 'none';
