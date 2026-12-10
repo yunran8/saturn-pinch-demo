@@ -16,18 +16,29 @@ export const CONFIG = {
 
 /* 太阳系布局：半径、大小、颜色都是示意值，不是真实比例。
    土星放在第 6 条轨道（9.0），和 homePos 里的 9.0 对应。
-   tilt = 自转轴倾角（弧度），按真实值给：天王星几乎躺着转，金星是倒着转的。 */
+   tilt = 自转轴倾角（弧度），按真实值给：天王星几乎躺着转，金星是倒着转的。
+   radiusKm = 真实半径，用来算「真实大小」模式下的比例（太阳半径 = 1）。 */
 const ORBIT_RADII = [2.2, 3.1, 4.1, 5.2, 6.5, 9.0, 10.8, 12.6];
 const SATURN_ORBIT_INDEX = 5;
+const SUN_RADIUS_KM = 696000;
+
+/* 「真实大小」模式：
+   以土星为基准（它在这张图里的半径不变，CONFIG.saturnRadius），
+   其他行星按真实半径 / 土星半径缩放。太阳比土星大 11.9 倍，
+   真按比例画会把内圈轨道整个吞掉，所以太阳仍按示意大小画。
+   副作用是真实比例下水星、火星只有 1~2 像素，最小的托底到 2 像素左右，
+   这个托底会在界面文字里说明，不假装是纯比例。 */
+const SATURN_RADIUS_KM = 58232;
+const TRUE_SIZE_FLOOR = 0.036;
 
 const PLANETS = [
-  { key: 'mercury', r: 2.2, size: 0.26, color: '#8f877d', kind: 'rock', angle: 0.5, spin: 0.05, tilt: 0.001 },
-  { key: 'venus', r: 3.1, size: 0.40, color: '#d7b98a', kind: 'venus', angle: 2.1, spin: 0.02, tilt: 3.09 },
-  { key: 'earth', r: 4.1, size: 0.42, color: '#1e4f8f', kind: 'earth', angle: 3.6, spin: 0.12, tilt: 0.41 },
-  { key: 'mars', r: 5.2, size: 0.32, color: '#a9502f', kind: 'mars', angle: 5.1, spin: 0.11, tilt: 0.44 },
-  { key: 'jupiter', r: 6.5, size: 0.92, color: '#c9a06a', kind: 'bands', angle: 1.0, spin: 0.10, tilt: 0.05 },
-  { key: 'uranus', r: 10.8, size: 0.58, color: '#9fd6d6', kind: 'ice', angle: 4.2, spin: 0.06, tilt: 1.71 },
-  { key: 'neptune', r: 12.6, size: 0.56, color: '#3f63c4', kind: 'ice', angle: 0.9, spin: 0.06, tilt: 0.49 },
+  { key: 'mercury', r: 2.2, size: 0.26, radiusKm: 2439.7, color: '#8f877d', kind: 'rock', angle: 0.5, spin: 0.05, tilt: 0.001 },
+  { key: 'venus', r: 3.1, size: 0.40, radiusKm: 6051.8, color: '#d7b98a', kind: 'venus', angle: 2.1, spin: 0.02, tilt: 3.09 },
+  { key: 'earth', r: 4.1, size: 0.42, radiusKm: 6371, color: '#1e4f8f', kind: 'earth', angle: 3.6, spin: 0.12, tilt: 0.41 },
+  { key: 'mars', r: 5.2, size: 0.32, radiusKm: 3389.5, color: '#a9502f', kind: 'mars', angle: 5.1, spin: 0.11, tilt: 0.44 },
+  { key: 'jupiter', r: 6.5, size: 0.92, radiusKm: 69911, color: '#c9a06a', kind: 'bands', angle: 1.0, spin: 0.10, tilt: 0.05 },
+  { key: 'uranus', r: 10.8, size: 0.58, radiusKm: 25362, color: '#9fd6d6', kind: 'ice', angle: 4.2, spin: 0.06, tilt: 1.71 },
+  { key: 'neptune', r: 12.6, size: 0.56, radiusKm: 24622, color: '#3f63c4', kind: 'ice', angle: 0.9, spin: 0.06, tilt: 0.49 },
 ];
 
 const DEG = Math.PI / 180;
@@ -403,6 +414,11 @@ export class SpaceScene {
 
     this.hover = false;
 
+    // 行星大小比例：false = 示意（放大过的小行星），true = 真实半径比例
+    this.trueScale = false;
+    this.scaleMix = 0;
+    this.scaleMixEased = 0;
+
     /* 两级推进：
        p = 0   太阳系视角
        p = 1   选中：土星停在镜头正前方
@@ -613,6 +629,9 @@ export class SpaceScene {
         mat,
         r: def.r,
         angle: def.angle,
+        size: def.size,
+        // 真实半径比例（土星 = 1），太小的托底一点，否则完全看不见
+        trueSize: Math.max(TRUE_SIZE_FLOOR, (CONFIG.saturnRadius * def.radiusKm) / SATURN_RADIUS_KM),
         // 内圈快、外圈慢（开普勒的近似），整体放慢
         speed: 0.006 * Math.pow(9.0 / def.r, 1.5),
         spin: def.spin,
@@ -620,6 +639,22 @@ export class SpaceScene {
     });
 
     this.scene.add(this.planetsGroup);
+  }
+
+  /* ---------- 大小比例 ---------- */
+
+  /** 切换「示意大小 ⇄ 真实大小」，返回切换后的状态 */
+  setTrueScale(on) {
+    this.trueScale = !!on;
+    return this.trueScale;
+  }
+
+  /** 把过渡进度落到每颗行星（缩放挂在 holder 上，球体和光晕一起变） */
+  _applyPlanetScale() {
+    const m = this.scaleMixEased;
+    for (const pl of this.planets) {
+      pl.holder.scale.setScalar((pl.size + (pl.trueSize - pl.size) * m) / pl.size);
+    }
   }
 
   /* ---------- 相机 ---------- */
@@ -672,6 +707,18 @@ export class SpaceScene {
           : Math.max(this.targetP, this.p - step);
     }
 
+    // 行星大小比例：示意 ⇄ 真实，0.45 秒过渡（只在太阳系视角下看得到）
+    const wantMix = this.trueScale ? 1 : 0;
+    if (Math.abs(this.scaleMix - wantMix) > 0.0001) {
+      const k = dt / 0.45;
+      this.scaleMix =
+        this.scaleMix < wantMix
+          ? Math.min(wantMix, this.scaleMix + k)
+          : Math.max(wantMix, this.scaleMix - k);
+      this.scaleMixEased = easeInOutCubic(this.scaleMix);
+      this._applyPlanetScale();
+    }
+
     if (this.p <= 0.0001) {
       // 太阳系视角：土星沿示意轨道慢慢绕。准星靠近时自动减速，
       // 既看得出在动，又不至于用手去追一个跑掉的目标
@@ -720,9 +767,11 @@ export class SpaceScene {
     this.planet.rotation.y += dt * this.spinSpeed;
 
     // 星点呼吸 / 太阳光晕轻微起伏
+    // 真实比例下行星只有几像素，和星点混在一起就认不出来了，所以背景星稍微压暗
     const tNow = performance.now() * 0.001;
+    const starDim = 1 - 0.45 * this.scaleMixEased;
     for (const s of this.starMats) {
-      s.mat.opacity = s.base * (0.9 + 0.1 * Math.sin(tNow * 1.6 + s.phase));
+      s.mat.opacity = s.base * (0.9 + 0.1 * Math.sin(tNow * 1.6 + s.phase)) * starDim;
     }
 
     // 推进时压暗背景元素，让土星成为唯一主体
@@ -735,7 +784,7 @@ export class SpaceScene {
     const planetFade = Math.max(0, 1 - dim * 2.4);
     this.planetsGroup.visible = planetFade > 0.01;
     for (const m of this.planetMats) m.opacity = planetFade;
-    for (const h of this.planetHalos) h.opacity = 0.1 * planetFade;
+    for (const h of this.planetHalos) h.opacity = (0.1 + 0.16 * this.scaleMixEased) * planetFade;
     // 太阳在示意尺度下离土星太近，凑近看会变成一堵墙，所以整段淡出
     const sunFade = Math.max(0, 1 - dim * 1.15);
     this.sun.material.opacity = sunFade;

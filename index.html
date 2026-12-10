@@ -70,6 +70,16 @@
 <!-- 底部提示 -->
 <div id="hintbar"><span id="hint">移动准星对准土星 → 捏合选中</span></div>
 
+<!-- 左下：行星大小比例（只在太阳系那层有意义，切换到别的层会自动收起） -->
+<div id="scaleSwitch" class="scale-switch" hidden>
+  <span class="scale-label">行星大小</span>
+  <div class="scale-seg">
+    <button type="button" class="scale-opt on" data-scheme="schematic">示意</button>
+    <button type="button" class="scale-opt" data-scheme="true">真实</button>
+  </div>
+  <p class="scale-note" id="scaleNote">示意：行星大小做了夸张，轨道也是压缩的</p>
+</div>
+
 <!-- 右下：手势面板 -->
 <aside id="panel">
   <div class="cam">

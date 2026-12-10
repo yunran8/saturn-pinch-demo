@@ -70,6 +70,9 @@ const els = {
   dossierFacts: $('dossierFacts'),
   dossierClose: $('dossierClose'),
   backBtn: $('backBtn'),
+  scaleSwitch: $('scaleSwitch'),
+  scaleNote: $('scaleNote'),
+  scaleOpts: document.querySelectorAll('.scale-opt'),
 };
 
 /* ---------------- 全局错误可见化 ---------------- */
@@ -128,6 +131,28 @@ function toast(text, ms = 2000) {
 
 function setHint(text) {
   if (els.hint.textContent !== text) els.hint.textContent = text;
+}
+
+/* ---------------- 行星大小比例 ----------------
+   示意：为了让小行星看得见，大小被夸张过。
+   真实：八颗行星按真实半径（以土星为基准）画，水星太小托底放大了约四成；
+         太阳比土星大 11.9 倍，真按比例会把内圈轨道吞掉，所以太阳仍是示意大小。
+   两种情况轨道都是压缩的示意轨道，不是真实距离。 */
+
+const SCALE_NOTES = {
+  schematic: '示意：行星大小做了夸张，轨道也是压缩的',
+  true: '真实：以土星为基准，地球只有它的 1/9；太阳和轨道仍为示意，水星太小被放大约四成',
+};
+
+function setScaleScheme(scheme) {
+  const isTrue = scheme === 'true';
+  scene.setTrueScale(isTrue);
+  for (const b of els.scaleOpts) b.classList.toggle('on', b.dataset.scheme === scheme);
+  els.scaleNote.textContent = SCALE_NOTES[isTrue ? 'true' : 'schematic'];
+}
+
+for (const b of els.scaleOpts) {
+  b.addEventListener('click', () => setScaleScheme(b.dataset.scheme));
 }
 
 function setMode(next) {
@@ -863,6 +888,10 @@ function tick(now) {
   }
   els.titleName.classList.toggle('hot', lv >= 1);
 
+  // 大小比例开关只在太阳系那一层有意义，进到土星里就收起来
+  const hideScale = !(viewMode === 'space' && lv === 0);
+  if (els.scaleSwitch.hidden !== hideScale) els.scaleSwitch.hidden = hideScale;
+
   // 提示
   if (viewMode === 'titan') {
     setHint(
@@ -955,6 +984,9 @@ requestAnimationFrame(tick);
     els.calib.hidden = true;
     calibrating = true; // 阻止手势动作
   }
+
+  // 直接开真实大小比例（截图 / 调试用）
+  if (params.get('scale') === 'true') setScaleScheme('true');
 
   // 直接进土卫六地表（截图 / 调试用）
   if (params.get('moon') === 'titan') {
