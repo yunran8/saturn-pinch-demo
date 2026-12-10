@@ -154,6 +154,19 @@ export class SurfaceScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
 
+    /* 着色器编译失败时 three 只往 console 里打一行，页面看起来就是"全黑"。
+       这里把它接到 onError 上，屏幕上能直接看到原因。 */
+    this.onError = null;
+    this._watchdogDone = false;
+    this.renderer.debug.onShaderError = (gl, program, vs, fs) => {
+      const info = gl.getProgramInfoLog(program) || '';
+      const vlog = gl.getShaderInfoLog(vs) || '';
+      const flog = gl.getShaderInfoLog(fs) || '';
+      const msg = ('着色器编译失败：' + (info + vlog + flog)).slice(0, 400);
+      console.error(msg);
+      if (this.onError) this.onError(msg);
+    };
+
     this.scene = new THREE.Scene();
 
     // near/far 比例压到 4e5：远景是环（最远 48 万 km），近处是 200 km 外的云顶
@@ -568,15 +581,26 @@ export class SurfaceScene {
   /* ---------------- 后期 ---------------- */
 
   _buildPost() {
+    /* 后期需要浮点渲染目标。老显卡 / 部分驱动不支持 "半浮点 + 多重采样"，
+       直接建会拿到不完整的帧缓冲，画面全黑（只有 HUD 还在）。这里先探测再降级。 */
+    const gl = this.renderer.getContext();
+    const caps = this.renderer.capabilities;
+    const hasFloatRT = !!(
+      gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+    );
+    this.rtType = hasFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const maxSamples = caps.maxSamples || 0;
+    this.rtSamples = Math.min(4, maxSamples);
+
     this.rtScene = new THREE.WebGLRenderTarget(2, 2, {
-      type: THREE.HalfFloatType,
+      type: this.rtType,
       depthBuffer: true,
       stencilBuffer: false,
-      samples: 4,
+      samples: this.rtSamples,
     });
-    this.rtBright = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false });
-    this.rtA = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false });
-    this.rtB = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.rtBright = new THREE.WebGLRenderTarget(2, 2, { type: this.rtType, depthBuffer: false });
+    this.rtA = new THREE.WebGLRenderTarget(2, 2, { type: this.rtType, depthBuffer: false });
+    this.rtB = new THREE.WebGLRenderTarget(2, 2, { type: this.rtType, depthBuffer: false });
 
     this.quadScene = new THREE.Scene();
     this.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -767,7 +791,10 @@ export class SurfaceScene {
     this.uSunUV.value.set(sp.x / dirLen, sp.y / dirLen);
 
     r.setRenderTarget(null);
-    r.setViewport(0, 0, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
+    // 视口必须用"绘制缓冲"尺寸（CSS 尺寸 × devicePixelRatio），
+    // 用 CSS 尺寸会让合成画面只画进左下角一小块，其余是黑的
+    const dbuf = r.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2()));
+    r.setViewport(0, 0, dbuf.x, dbuf.y);
     r.setScissorTest(false);
     this.quad.material = this.matComposite;
     r.render(this.quadScene, this.quadCam);
@@ -793,6 +820,8 @@ export class SurfaceScene {
   /* ---------- 每帧 ---------- */
 
   update(dt) {
+    // 画布还没被布局（宽高为 0）时不要渲染：视口会退化成 1×1，整屏就是黑的
+    if (!this.canvas.clientWidth || !this.canvas.clientHeight) return;
     this.t += dt;
     this.uTime.value = this.t;
 
@@ -813,7 +842,51 @@ export class SurfaceScene {
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
     } else {
-      this._renderPost();
+      try {
+        this._renderPost();
+        this._watchdog();
+      } catch (e) {
+        this._fallback('后期渲染失败：' + (e && e.message ? e.message : e));
+      }
+    }
+  }
+
+  /** 后期链路不工作时退回"直接渲染"（没有泛光/调色，但至少看得见） */
+  _fallback(msg) {
+    if (this.noPost) return;
+    this.noPost = true;
+    const gl = this.renderer.getContext();
+    let info = '';
+    try {
+      info =
+        ' / ' + gl.getParameter(gl.VERSION) +
+        ' / maxTex=' + gl.getParameter(gl.MAX_TEXTURE_SIZE) +
+        ' / samples=' + this.rtSamples +
+        ' / floatRT=' + (this.rtType === THREE.HalfFloatType) +
+        ' / ' + this.canvas.width + 'x' + this.canvas.height +
+        ' / dpr=' + (window.devicePixelRatio || 1);
+    } catch (e) {
+      /* 忽略 */
+    }
+    console.error('[surface] ' + msg + info);
+    if (this.onError) this.onError(msg + info);
+  }
+
+  /* 兜底自检：合成之后读一次画布中心像素，全黑就说明后期链路在这台机器上没工作 */
+  _watchdog() {
+    if (this._watchdogDone || this.t < 0.2) return;
+    this._watchdogDone = true;
+    const gl = this.renderer.getContext();
+    const buf = new Uint8Array(4);
+    const w = this.renderer.domElement.width;
+    const h = this.renderer.domElement.height;
+    try {
+      gl.readPixels(Math.floor(w / 2), Math.floor(h * 0.5), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    } catch (e) {
+      return;
+    }
+    if (buf[0] + buf[1] + buf[2] === 0) {
+      this._fallback('后期画面是黑的，已自动切到简化渲染');
     }
   }
 
@@ -843,9 +916,12 @@ export class SurfaceScene {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
 
-    const pr = Math.min(window.devicePixelRatio || 1, 1.5);
-    const rw = Math.max(2, Math.floor(w * pr));
-    const rh = Math.max(2, Math.floor(h * pr));
+    // 渲染目标尺寸跟随真实绘制缓冲，但设个上限：4K 屏 × 半浮点 × 4xMSAA 很容易把显存/驱动搞崩
+    const dsize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const cap = 2560;
+    const k = Math.min(1, cap / Math.max(dsize.x, 1));
+    const rw = Math.max(2, Math.floor(dsize.x * k));
+    const rh = Math.max(2, Math.floor(dsize.y * k));
     this.rtScene.setSize(rw, rh);
     this.bw = Math.max(2, Math.floor(rw / 4));
     this.bh = Math.max(2, Math.floor(rh / 4));

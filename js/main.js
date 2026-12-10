@@ -94,6 +94,11 @@ const below = new BelowScene(surface.renderer, els.surfaceCanvas);
 const titan = new TitanScene(surface.renderer, els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
 window.__demo = { scene, surface, below, titan, tracker, runCalibration, gestureAction };
+// 云顶的渲染问题（着色器编译失败 / 后期不可用）直接弹到屏幕上，别只躺在 console 里
+surface.onError = (msg) => {
+  console.error(msg);
+  toast(msg.slice(0, 120), 6000);
+};
 
 /* ---------------- 状态 ---------------- */
 
