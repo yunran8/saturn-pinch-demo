@@ -449,7 +449,7 @@ export class SpaceScene {
     /* 银河带法线：天球上一个倾斜的大圆，星星向它聚集 */
     const galN = new THREE.Vector3(0.34, 0.86, -0.38).normalize();
 
-    const N = 9000;
+    const N = 3200;
     const pos = new Float32Array(N * 3);
     const col = new Float32Array(N * 3);
     const size = new Float32Array(N);
@@ -462,8 +462,8 @@ export class SpaceScene {
       const s = Math.sqrt(1 - u * u);
       tmp.set(s * Math.cos(phi), u, s * Math.sin(phi));
 
-      // 三成星星往银道面收，星带才看得出来
-      if (i % 10 < 3) {
+      // 两成星星往银道面收，星带才看得出来
+      if (i % 10 < 2) {
         const d = tmp.dot(galN);
         tmp.addScaledVector(galN, -d * (1 - Math.random() * 0.35)).normalize();
       }
@@ -487,12 +487,12 @@ export class SpaceScene {
       } else {
         cr = 1.0; cg = 0.76; cb = 0.56; // 橙（冷星）
       }
-      const b = 0.45 + Math.pow(Math.random(), 2.2) * 0.75;
+      const b = 0.4 + Math.pow(Math.random(), 2.4) * 0.8;
       col[i * 3] = cr * b;
       col[i * 3 + 1] = cg * b;
       col[i * 3 + 2] = cb * b;
 
-      size[i] = 0.7 + Math.pow(Math.random(), 3.2) * 2.6;
+      size[i] = 0.9 + Math.pow(Math.random(), 3.4) * 2.4;
     }
 
     const geo = new THREE.BufferGeometry();
@@ -590,30 +590,30 @@ export class SpaceScene {
           float b = dot(d, uGalN);
 
           // 银河的"密度"，不是"亮度"
-          float band = exp(-pow(b * 5.6, 2.0));
+          float band = exp(-pow(b * 4.6, 2.0));
           vec2 q = vec2(lon * 2.0, lat * 8.5);
           float cl = fbm2(q * 2.0 + 3.1);
           float dust = fbm2(q * 6.0 + 1.7);
           float lane = exp(-pow((b - 0.008) * 16.0, 2.0)) * smoothstep(0.46, 0.78, dust);
 
-          float dens = band * (0.12 + 0.62 * cl);
+          float dens = band * (0.10 + 0.55 * cl);
           dens *= 1.0 - 0.88 * lane;          // 尘带 = 星被挡住
 
           // 颗粒：方向空间上的小格，每格最多一颗小星
-          vec2 sp = vec2(lon, lat) * 560.0;
+          vec2 sp = vec2(lon, lat) * 190.0;
           vec2 cell = floor(sp);
           vec2 f = fract(sp) - 0.5;
           float rnd = hash21(cell);
-          float pick = step(1.0 - dens * 0.62, rnd);
-          float dotSize = smoothstep(0.40, 0.0, length(f));
-          float bright = 0.22 + 0.5 * hash21(cell + 19.7);
+          float pick = step(1.0 - dens * 0.16, rnd);
+          float dotSize = smoothstep(0.34, 0.0, length(f));
+          float bright = 0.45 + 0.55 * hash21(cell + 19.7);
           vec3 tint = mix(vec3(0.80, 0.86, 1.0), vec3(1.0, 0.92, 0.80), hash21(cell + 7.3));
 
-          vec3 col = tint * pick * dotSize * bright * (0.35 + 0.75 * dens);
+          vec3 col = tint * pick * dotSize * bright * 1.6;
 
           // 真实银河还有一层未分解的暗光（很淡，别做成云）
-          col += vec3(0.55, 0.62, 0.85) * dens * 0.055;
-          col += vec3(0.85, 0.76, 0.62) * band * cl * 0.012;
+          col += vec3(0.55, 0.62, 0.85) * dens * 0.045;
+          col += vec3(0.85, 0.76, 0.62) * band * cl * 0.02;
 
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
