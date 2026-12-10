@@ -691,7 +691,11 @@ button:disabled { opacity: .45; pointer-events: none; }
   background: linear-gradient(180deg, rgba(16,23,40,0.92), rgba(8,12,22,0.92));
   box-shadow: 0 30px 90px rgba(0,0,0,0.6);
 }
-.mark {
+/* 开场卡上的小标（.mark 这个类名和云顶知识标注共用，
+   标注那份带 position:absolute，这里必须显式清掉，否则小标会跑到页面左上角） */
+.intro-card .mark {
+  position: static; inset: auto; left: auto; right: auto; top: auto; bottom: auto;
+  display: block; pointer-events: none;
   font-size: 10px; letter-spacing: .44em;
   color: var(--gold); opacity: .8; margin-bottom: 18px;
 }
@@ -703,7 +707,16 @@ button:disabled { opacity: .45; pointer-events: none; }
   margin: 0 0 22px;
   font-size: 13.5px; line-height: 1.75; color: var(--ink-dim);
 }
-.steps { list-style: none; margin: 0 0 26px; padding: 0; display: grid; gap: 12px; }
+.steps { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 12px; }
+/* "现在能进哪几颗"：一行就够，别做成按钮（这几颗在太阳系里点，不在这里点） */
+.now {
+  margin: 0 0 24px; padding: 9px 12px;
+  font-size: 12.5px; line-height: 1.6; color: var(--ink-dim);
+  border-left: 2px solid var(--gold-dim);
+  background: rgba(240, 201, 135, 0.05);
+  border-radius: 0 8px 8px 0;
+}
+.now b { color: var(--gold); font-weight: 600; letter-spacing: .02em; }
 .steps li { display: flex; gap: 12px; align-items: flex-start; font-size: 13px; color: var(--ink-dim); line-height: 1.5; }
 .steps em {
   flex: none; width: 20px; height: 20px; margin-top: 1px;

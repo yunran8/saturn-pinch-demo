@@ -1,4 +1,6 @@
-# 土星 · 手势演示
+# 太阳系 · 手势演示
+
+> 仓库名和目录名还叫 saturn-pinch-demo（在线地址不能随便改），但内容早就不是土星一颗了。
 
 **在线演示**：<https://yunran8.github.io/saturn-pinch-demo/>
 
@@ -7,6 +9,10 @@
 和**水星**（一层近景）可以点开。
 
 ---
+
+## 开场
+
+![开场卡](preview-intro.png)
 
 ## 跑起来
 

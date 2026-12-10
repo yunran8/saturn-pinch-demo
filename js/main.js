@@ -117,6 +117,8 @@ function getMercury() {
    帧率低于 45 连续两秒 → 降一档；低于 25 立刻降；高于 57 连续八秒才升回去。
    面板上点「画质」那一行可以手动锁档（自动 → 高 → 中 → 低 → 自动）。 */
 
+let started = false; // 开场卡点掉之前不弹画质提示（会糊在开场卡上）
+
 const quality = new QualityController({
   onApply: (q) => {
     scene.setQuality(q);
@@ -124,6 +126,7 @@ const quality = new QualityController({
   },
   onStatus: ({ tier, label, auto, reason }) => {
     if (!els.quality) return;
+    if (!started && reason !== 'manual') return;
     els.quality.textContent = `${label} · ${auto ? '自动' : '手动'}`;
     els.quality.classList.toggle('q-mid', tier === 'mid');
     els.quality.classList.toggle('q-low', tier === 'low');
@@ -167,6 +170,7 @@ const cur = { x: 0.5, y: 0.5 };
 let mode = 'none';
 let overPlanet = false;
 let overPlanetId = null;
+let overPlanetName = null;
 let lastHandAt = 0;
 let cmdLockUntil = 0;
 let firstFrameDone = false;
@@ -221,6 +225,7 @@ for (const b of els.scaleOpts) {
 
 function setMode(next) {
   mode = next;
+  started = true;
   // 鼠标模式下也留着面板：帧率和画质两行要看得到，还能一键切回手势
   els.panel.classList.toggle('show', next !== 'none');
   els.panel.classList.toggle('mouse', next === 'mouse');
@@ -530,10 +535,19 @@ function updateMarks(sceneRef) {  for (const el of els.marks.children) {
 
 /* ---------------- 三个动作 ---------------- */
 
+/* 哪些行星真的"能进"。其余行星在太阳系里还能被准星点亮（看得见），
+   但按下去会提示"还没做"——不能让它误进土星那一层的场景。 */
+const ENTERABLE = new Set(['saturn', 'mercury']);
+
 function doSelect(source) {
   if (scene.settledLevel !== 0) return false;
   if (!overPlanet || !overPlanetId) {
     toast(source === 'mouse' ? '把准星放到一颗行星上再点' : '先把手掌移到行星上再捏合', 1800);
+    return false;
+  }
+  if (!ENTERABLE.has(overPlanetId)) {
+    const p = getPlanet(overPlanetId);
+    toast(`${p ? p.name : '这颗行星'}还没做，目前能进的是土星和水星`, 2400);
     return false;
   }
   const p = getPlanet(overPlanetId);
@@ -1067,6 +1081,7 @@ function tick(now) {
   const probe = scene.pickPlanet(px, py);
   overPlanet = !!probe.hit && scene.settledLevel === 0;
   overPlanetId = overPlanet ? probe.id : null;
+  overPlanetName = overPlanetId ? (getPlanet(overPlanetId)?.name ?? null) : null;
   const overCloseupTarget =
     (viewMode === 'closeup' && surface.hitTest(px, py).hit) ||
     (viewMode === 'mercury' && !!mercuryScene && mercuryScene.hitTest(px, py).hit);
@@ -1134,7 +1149,14 @@ function tick(now) {
         : '移动准星 = 环视　｜　点击 / 右键 / Esc = 返回'
     );
   } else if (mode === 'hand') {
-    if (lv === 0) setHint(overPlanet ? '捏合 → 选中' + (activePlanet ? activePlanet.name : '行星') : '移动手掌，把准星对准一颗行星');
+    if (lv === 0)
+      setHint(
+        !overPlanet
+          ? '移动手掌，把准星对准一颗行星'
+          : ENTERABLE.has(overPlanetId)
+            ? '捏合 → 选中' + (overPlanetName ?? '行星')
+            : '这颗还没做 · 现在能进土星和水星'
+      );
     else if (lv === 1) setHint(armed ? '捏土星 / 张开 = 放大　｜　聚拢保持 = 退回' : '捏土星 = 放大｜捏卫星 = 查看（先捏一下解锁）');
     else if (lv === 2)
       setHint(
@@ -1146,7 +1168,14 @@ function tick(now) {
       setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁退回（移动手掌可环视）');
     else setHint('　');
   } else {
-    if (lv === 0) setHint(overPlanet ? '点击 → 选中' + (activePlanet ? activePlanet.name : '行星') : '移动准星，对准一颗行星');
+    if (lv === 0)
+      setHint(
+        !overPlanet
+          ? '移动准星，对准一颗行星'
+          : ENTERABLE.has(overPlanetId)
+            ? '点击 → 选中' + (overPlanetName ?? '行星')
+            : '这颗还没做 · 现在能进土星和水星'
+      );
     else if (lv === 1) setHint('点土星 = 进入　｜　点卫星名 = 查看卫星　｜　右键 / Esc = 退回');
     else if (lv === 2) setHint('点空白 = 下潜　｜　右键 / Esc = 退回');
     else if (lv === 3) setHint('移动准星 = 环视　｜　右键 / Esc = 退回');

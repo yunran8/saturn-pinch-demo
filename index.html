@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>土星 · 手势演示</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='30' r='15' fill='%23e8c98e'/%3E%3Cellipse cx='32' cy='32' rx='28' ry='8' fill='none' stroke='%23f0c987' stroke-width='3.5' transform='rotate(-18 32 32)'/%3E%3C/svg%3E" />
+<title>太阳系 · 手势演示</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cellipse cx='32' cy='32' rx='27' ry='11' fill='none' stroke='%23f0c987' stroke-opacity='.5' stroke-width='2.5' transform='rotate(-18 32 32)'/%3E%3Ccircle cx='32' cy='32' r='9.5' fill='%23f3d49a'/%3E%3Ccircle cx='54' cy='24' r='4' fill='%23cfe0ff'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="./styles.css" />
 <script type="importmap">
 { "imports": { "three": "./vendor/three/three.module.js" } }
@@ -115,19 +115,20 @@
 <!-- 开场 -->
 <div id="intro">
   <div class="intro-card">
-    <div class="mark">SATURN</div>
-    <h1>土星 · 手势演示</h1>
+    <div class="mark">SOLAR SYSTEM</div>
+    <h1>太阳系 · 手势演示</h1>
     <p class="lead">先用 10 秒让它学一下你的手，之后三个手型各管一件事：</p>
     <ul class="steps">
-      <li><em>1</em><span><b class="hl-p">捏合</b>（食指+拇指）→ 选中土星 / 解锁下一步</span></li>
+      <li><em>1</em><span><b class="hl-p">捏合</b>（食指+拇指）→ 选中行星 / 解锁下一步</span></li>
       <li><em>2</em><span><b class="hl-o">手掌张开</b>（布）→ 放大　<b class="hl-f">握拳保持</b> → 退回</span></li>
       <li><em>3</em><span>每到一个层级，要再捏合一次解锁，之后张开/聚拢才生效</span></li>
     </ul>
+    <p class="now">现在能进：<b>土星</b>（近景 → 云顶 → 云下）· <b>水星</b>（近景）</p>
     <div class="actions">
       <button id="startCam" class="primary">开启摄像头并校准</button>
       <button id="startMouse" class="secondary">只用鼠标</button>
     </div>
-    <p class="tiny">画面只在本机浏览器里处理，不会上传任何数据。</p>
+    <p class="tiny">其它行星还在排队 · 画面只在本机浏览器里处理，不会上传任何数据。</p>
   </div>
 </div>
 

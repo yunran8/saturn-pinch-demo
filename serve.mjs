@@ -64,6 +64,6 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`土星手势演示 → http://127.0.0.1:${PORT}`);
+  console.log(`太阳系手势演示 → http://127.0.0.1:${PORT}`);
   console.log('（保持这个窗口开着，关掉服务网页就打不开了）');
 });

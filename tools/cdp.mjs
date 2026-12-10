@@ -233,6 +233,7 @@ async function main() {
           await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: st.key, code: st.key });
           await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: st.key, code: st.key });
         }
+        if (st.wait) await sleep(st.wait);
         if (st.evalExpr) {
           const r = await cdp.send('Runtime.evaluate', {
             expression: st.evalExpr,
@@ -241,7 +242,6 @@ async function main() {
           console.log('EVAL', JSON.stringify(r.result.value));
         }
         if (st.shot) await shot(cdp, st.shot);
-        if (st.wait) await sleep(st.wait);
       }
       console.log(await shot(cdp, out));
     } else {
