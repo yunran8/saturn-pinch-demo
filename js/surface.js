@@ -1036,6 +1036,31 @@ export class SurfaceScene {
     }
   }
 
+  /* ---------- 命中判定 ---------- */
+
+  /** 土星本体在屏幕上的位置与半径（CSS 像素） */
+  projectPlanet() {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const p = new THREE.Vector3(0, 0, 0).project(this.camera);
+    const dist = this.camera.position.length();
+    const radiusPx =
+      ((R_EQ / (dist * Math.tan((this.camera.fov * Math.PI) / 360))) * h) / 2;
+    return {
+      x: (p.x * 0.5 + 0.5) * w,
+      y: (-p.y * 0.5 + 0.5) * h,
+      radiusPx,
+      visible: p.z < 1,
+    };
+  }
+
+  /** 准星是否落在土星圆面上（用来区分"捏土星"和"捏卫星"） */
+  hitTest(px, py) {
+    const p = this.projectPlanet();
+    const d = Math.hypot(px - p.x, py - p.y);
+    return { hit: p.visible && d < p.radiusPx * 1.04, cx: p.x, cy: p.y, dist: d, reach: p.radiusPx };
+  }
+
   /* ---------- 投影 ---------- */
 
   project(key) {
