@@ -396,6 +396,7 @@ export class SpaceScene {
       fragmentShader: /* glsl */ `
         precision highp float;
         varying vec3 vCol;
+        varying float vSize;
         uniform float uOpacity;
         void main() {
           vec2 d = gl_PointCoord - 0.5;
