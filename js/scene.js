@@ -285,6 +285,14 @@ export class SpaceScene {
     this.frozenQuat = new THREE.Quaternion();
     this.frontPos = new THREE.Vector3();
 
+    // 相机姿态混合用的临时量（避免每帧 new）
+    this._camPosA = new THREE.Vector3();
+    this._camPosB = new THREE.Vector3();
+    this._camQuatA = new THREE.Quaternion();
+    this._camQuatB = new THREE.Quaternion();
+    this._camMat = new THREE.Matrix4();
+    this._camUp = new THREE.Vector3(0, 1, 0);
+
     this._buildStars();
     this._buildSun();
     this._buildOrbits();
@@ -771,6 +779,14 @@ export class SpaceScene {
     this.camera.lookAt(this.lookAtPoint);
   }
 
+  /** 只算出"轨道相机"的姿态，不写进 camera（返回太阳系时要和冻结姿态做混合） */
+  _orbitPose(outPos, outQuat) {
+    const a = this.orbitAngle;
+    outPos.set(Math.sin(a) * this.orbitRadius, this.orbitHeight, Math.cos(a) * this.orbitRadius);
+    this._camMat.lookAt(outPos, this.lookAtPoint, this._camUp);
+    outQuat.setFromRotationMatrix(this._camMat);
+  }
+
   /* ---------- 两级推进 ---------- */
 
   /** level: 0 太阳系 / 1 选中 / 2 云顶 / 3 云层之下 */
@@ -840,29 +856,44 @@ export class SpaceScene {
         pl.mesh.rotation.y += dt * pl.spin;
       }
     } else {
-      // 机位冻结在进入那一刻；p > 1 时相机沿视线继续推向土星
+      /* 推进 / 退回时，相机在"冻结姿态"和"轨道姿态"之间按 p 混合。
+         以前是 p 归零那一帧直接切到轨道相机，画面会"啪"一下跳位——
+         从近景退回太阳系时最明显（就是那个卡顿）。 */
+      const w = easeInOutCubic(Math.min(1, this.p));
+
+      // 轨道姿态（B）
+      this._orbitPose(this._camPosB, this._camQuatB);
+
+      // 冻结姿态（A）：p > 1 时沿视线继续推向土星
       const push = Math.max(0, this.p - 1) * (CONFIG.focusDistance - CONFIG.closeDistance);
       const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.frozenQuat).normalize();
-      this.camera.position.copy(this.frozenPos).addScaledVector(fwd, push);
-      this.camera.quaternion.copy(this.frozenQuat);
+      const posA = this._camPosA.copy(this.frozenPos).addScaledVector(fwd, push);
+
+      // 定住之后镜头极慢地偏一点：光环角度会变，画面才有立体感。
+      // still 让这个"环绕"只在真正停稳后生效，过渡途中不动。
+      const tt = performance.now() * 0.001;
+      const still = Math.max(0, Math.min(1, (this.p - 0.88) / 0.12));
+      const drift = still * Math.min(1, Math.max(0, (this.p - 0.95) * 8)) * 0.06;
+      const a = tt * 0.02 * still + Math.sin(tt * 0.17) * drift * 0.35;
+      const rel = posA.clone().sub(this.frontPos);
+      rel.applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
+      rel.applyAxisAngle(new THREE.Vector3(1, 0, 0), Math.sin(tt * 0.11 + 0.7) * drift * 0.25);
+      posA.copy(this.frontPos).add(rel);
+
+      // 手持感（只在哪一级停稳后才有）
+      const sway = Math.max(0, Math.min(1, (this.p - 1) * 4));
+      posA.x += Math.sin(tt * 0.33) * 0.05 * sway;
+      posA.y += Math.sin(tt * 0.21 + 1.1) * 0.03 * sway;
+
+      this._camMat.lookAt(posA, this.frontPos, this._camUp);
+      this._camQuatA.setFromRotationMatrix(this._camMat);
+
+      // 混合：p=0 完全轨道，p≥1 完全冻结
+      this.camera.position.lerpVectors(this._camPosB, posA, w);
+      this.camera.quaternion.copy(this._camQuatB).slerp(this._camQuatA, w);
 
       const k = easeInOutCubic(Math.min(1, this.p));
       this.saturnGroup.position.lerpVectors(this.homePos, this.frontPos, k);
-
-      // 定住之后镜头绕土星极慢地偏一点：光环的角度会变，画面立刻有"立体感"
-      const tt = performance.now() * 0.001;
-      const drift = Math.min(1, Math.max(0, (this.p - 0.95) * 8)) * 0.06;
-      const a = tt * 0.02 + Math.sin(tt * 0.17) * drift * 0.35;
-      const rel = this.camera.position.clone().sub(this.frontPos);
-      rel.applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
-      rel.applyAxisAngle(new THREE.Vector3(1, 0, 0), Math.sin(tt * 0.11 + 0.7) * drift * 0.25);
-      this.camera.position.copy(this.frontPos).add(rel);
-      this.camera.lookAt(this.frontPos);
-
-      // 再叠一点手持感：镜头极慢地飘
-      const sway = Math.max(0, Math.min(1, (this.p - 1) * 4));
-      this.camera.position.x += Math.sin(tt * 0.33) * 0.05 * sway;
-      this.camera.position.y += Math.sin(tt * 0.21 + 1.1) * 0.03 * sway;
     }
 
     // 自转：云带一直在流
