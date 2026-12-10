@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>入口 · 太阳系手势演示</title>
+<style>
+  :root {
+    --bg: #04060c;
+    --panel: rgba(16, 23, 40, .72);
+    --line: rgba(240, 201, 135, .18);
+    --gold: #f0c987;
+    --ink: #e8e2d6;
+    --dim: #9a9286;
+    --faint: #6b655c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 14px/1.65 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 48px 28px 72px;
+    background:
+      radial-gradient(90% 60% at 50% 0%, rgba(40, 34, 22, .55), transparent 70%),
+      radial-gradient(60% 40% at 80% 20%, rgba(30, 24, 44, .4), transparent 70%),
+      var(--bg);
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header { margin-bottom: 34px; }
+  .eyebrow { font: 600 11px/1 ui-monospace, Consolas, monospace; letter-spacing: .34em; color: var(--gold); opacity: .8; }
+  h1 { margin: 12px 0 10px; font-size: 30px; letter-spacing: .04em; font-weight: 600; }
+  .lead { margin: 0; color: var(--dim); font-size: 13.5px; max-width: 62ch; }
+  .lead code { color: var(--gold); font: 12px/1 ui-monospace, Consolas, monospace; background: rgba(240,201,135,.08); padding: 2px 6px; border-radius: 5px; }
+
+  section { margin: 34px 0 0; }
+  h2 {
+    font: 600 12px/1 ui-monospace, Consolas, monospace; letter-spacing: .22em;
+    color: var(--gold); opacity: .85; margin: 0 0 14px; padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .grid { display: grid; gap: 10px; }
+  .g4 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+
+  a.card {
+    display: block; padding: 12px 14px; text-decoration: none; color: var(--ink);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    transition: border-color .18s, transform .18s, background .18s;
+  }
+  a.card:hover { border-color: rgba(240,201,135,.5); background: rgba(26,34,54,.85); transform: translateY(-1px); }
+  a.card b { display: block; font-weight: 600; font-size: 14px; }
+  a.card span { display: block; color: var(--faint); font: 11.5px/1.5 ui-monospace, Consolas, monospace; margin-top: 3px; letter-spacing: .03em; }
+
+  a.primary {
+    display: inline-flex; align-items: center; gap: 10px;
+    margin-top: 4px; padding: 14px 22px; border-radius: 12px; text-decoration: none;
+    background: linear-gradient(180deg, #f3d49a, #dcae66); color: #23180a; font-weight: 600;
+    letter-spacing: .05em; box-shadow: 0 12px 34px rgba(220, 174, 102, .18);
+  }
+  a.primary:hover { filter: brightness(1.06); }
+  a.primary em { font-style: normal; font: 500 11px/1 ui-monospace, Consolas, monospace; opacity: .6; letter-spacing: .12em; }
+
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  footer { margin-top: 44px; color: var(--faint); font-size: 12px; line-height: 1.9; }
+  footer b { color: var(--dim); font-weight: 600; }
+  kbd {
+    font: 11px/1 ui-monospace, Consolas, monospace; padding: 2px 6px; border-radius: 5px;
+    border: 1px solid var(--line); color: var(--dim); background: rgba(255,255,255,.03);
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">SATURN / PLANETS · GESTURE DEMO</div>
+    <h1>入口</h1>
+    <p class="lead">
+      摄像头手势（或鼠标）操作的三维太阳系：八颗行星都能点开，土星还能一路钻到云顶与云下；
+      其余行星各有云顶 / 云下 / 地表，主要卫星挂在天上、有的能落到地表。
+      摄像头需要 <code>localhost</code> 或 https，所以请用下面的入口打开，别直接双击 html。
+    </p>
+  </header>
+
+  <section>
+    <h2>主流程（推荐从这里进）</h2>
+    <div class="row">
+      <a class="primary" href="./">进入演示 <em>→ 开场卡</em></a>
+      <a class="card" style="flex:0 0 auto" href="./?auto=mouse">
+        <b>直接鼠标模式</b><span>跳过开场 / 不开摄像头</span>
+      </a>
+    </div>
+  </section>
+
+  <section>
+    <h2>行星近景 · 八颗</h2>
+    <div class="grid g4">
+      <a class="card" href="./?planet=mercury&auto=mouse"><b>水星</b><span>MERCURY · 再往下 = 地表</span></a>
+      <a class="card" href="./?planet=venus&auto=mouse"><b>金星</b><span>VENUS · 云顶 → 云下</span></a>
+      <a class="card" href="./?planet=earth&auto=mouse"><b>地球</b><span>EARTH · 云顶 → 海岸</span></a>
+      <a class="card" href="./?planet=mars&auto=mouse"><b>火星</b><span>MARS · 再往下 = 沙丘</span></a>
+      <a class="card" href="./?planet=jupiter&auto=mouse"><b>木星</b><span>JUPITER · 云顶 → 云下</span></a>
+      <a class="card" href="./?planet=saturn&auto=mouse"><b>土星</b><span>SATURN · 四级：近景→云顶→云下</span></a>
+      <a class="card" href="./?planet=uranus&auto=mouse"><b>天王星</b><span>URANUS · 再往下 = 云顶</span></a>
+      <a class="card" href="./?planet=neptune&auto=mouse"><b>海王星</b><span>NEPTUNE · 云顶 → 云下</span></a>
+    </div>
+  </section>
+
+  <section>
+    <h2>深入层 · 直接跳过去</h2>
+    <div class="grid g3">
+      <a class="card" href="./?planet=venus&level=2&auto=mouse"><b>金星 · 云顶</b><span>硫酸云顶，几乎没特征</span></a>
+      <a class="card" href="./?planet=venus&level=3&auto=mouse"><b>金星 · 云下</b><span>464 °C、92 巴的橙黄世界</span></a>
+      <a class="card" href="./?planet=earth&level=2&auto=mouse"><b>地球 · 云顶</b><span>积云之上 7 km</span></a>
+      <a class="card" href="./?planet=earth&level=3&auto=mouse"><b>地球 · 海岸</b><span>海面 / 沙滩 / 天上挂着月亮</span></a>
+      <a class="card" href="./?planet=mars&level=2&auto=mouse"><b>火星 · 地表</b><span>沙丘 + 奥林匹斯山剪影</span></a>
+      <a class="card" href="./?planet=jupiter&level=2&auto=mouse"><b>木星 · 云顶</b><span>云带之上，云间闪电</span></a>
+      <a class="card" href="./?planet=jupiter&level=3&auto=mouse"><b>木星 · 云下</b><span>被上方阳光照亮的云底</span></a>
+      <a class="card" href="./?planet=neptune&level=2&auto=mouse"><b>海王星 · 云顶</b><span>深蓝云带，偶尔闪电</span></a>
+      <a class="card" href="./?planet=neptune&level=3&auto=mouse"><b>海王星 · 云下</b><span>云底 + 无底深渊</span></a>
+      <a class="card" href="./?planet=mercury&level=2&auto=mouse"><b>水星 · 地表</b><span>撞击坑平原，黑天满星</span></a>
+      <a class="card" href="./?planet=saturn&level=2&auto=mouse"><b>土星 · 云顶</b><span>原有手写场景 + 4 条标注</span></a>
+      <a class="card" href="./?planet=saturn&level=3&auto=mouse"><b>土星 · 云下</b><span>2 巴观测平台</span></a>
+    </div>
+  </section>
+
+  <section>
+    <h2>卫星地表 · 落下去看</h2>
+    <div class="grid g4">
+      <a class="card" href="./?ground=moon&auto=mouse"><b>月球</b><span>黑天满天星，天上挂着地球</span></a>
+      <a class="card" href="./?ground=io&auto=mouse"><b>木卫一</b><span>硫磺平原，木星占满天空</span></a>
+      <a class="card" href="./?ground=europa&auto=mouse"><b>木卫二</b><span>冰裂纹，木星挂在天上</span></a>
+      <a class="card" href="./?ground=triton&auto=mouse"><b>海卫一</b><span>−235 °C 氮冰原</span></a>
+      <a class="card" href="./?moon=titan&auto=mouse"><b>土卫六</b><span>甲烷湖 + 橙色氮大气</span></a>
+    </div>
+    <p class="lead" style="margin-top:12px;color:var(--faint);font-size:12.5px">
+      其余卫星（火星的两颗、木卫三/四、天卫三/五/一/四、海卫八/二）在各自行星的近景层里点名字看资料卡。
+    </p>
+  </section>
+
+  <section>
+    <h2>工具与自检</h2>
+    <div class="grid g4">
+      <a class="card" href="./selftest.html"><b>自测</b><span>38 条断言，不需要摄像头</span></a>
+      <a class="card" href="./tools/closeup-lab.html"><b>近景渲染实验页</b><span>?planet=jupiter 调参数用</span></a>
+      <a class="card" href="./tools/planet-lab.html"><b>行星外观实验室</b><span>概述层的程序化材质</span></a>
+      <a class="card" href="./README.md"><b>README</b><span>实现细节 / 数据来源 / 调试参数</span></a>
+    </div>
+  </section>
+
+  <footer>
+    <b>鼠标操作：</b>移动准星 · 左键 = 往下进一层 · 右键 / <kbd>Esc</kbd> = 退回 · <kbd>Q</kbd> 切换画质<br />
+    <b>手势操作：</b>捏合 = 解锁 · 张开 = 往下 · 五指聚拢保持 = 退回（每一层都要先捏合解锁）<br />
+    <b>在线版：</b><a href="https://yunran8.github.io/saturn-pinch-demo/" style="color:var(--dim)">yunran8.github.io/saturn-pinch-demo</a>（Pages 部署在 main 分支；本地这份比它多一轮提交，需要的话可以推上去）
+  </footer>
+</div>
+</body>
+</html>
