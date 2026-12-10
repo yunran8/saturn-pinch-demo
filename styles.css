@@ -434,7 +434,8 @@ html.no-anim *::after {
   pointer-events: none;
   display: none;
 }
-body.top .sky-moons { display: block; }
+body.top .sky-moons, body.closeup .sky-moons { display: block; }
+body.surface:not(.top):not(.below):not(.titan) .marks { opacity: 0; }
 
 .sky-moon {
   position: absolute;

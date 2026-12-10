@@ -127,11 +127,13 @@ function makeMoonTexture() {
 }
 
 /* 卫星：真实视直径很小，放大约 3 倍才点得中；位置按赤道面附近摆 */
+/* 卫星：真实视直径只有零点几度，这里放大约 4 倍才看得清、点得中；
+   位置按赤道面附近摆，全部放在画面右侧（左侧是资料卡） */
 const MOON_SKY = {
-  titan: { lon: 0.30, lat: 0.10, r: 158000, size: 0.0060 },
-  enceladus: { lon: -0.55, lat: 0.04, r: 128000, size: 0.0042 },
-  mimas: { lon: -0.28, lat: -0.02, r: 118000, size: 0.0036 },
-  iapetus: { lon: 0.62, lat: 0.16, r: 220000, size: 0.0044 },
+  titan: { lon: 0.34, lat: 0.13, r: 158000, size: 0.020 },
+  enceladus: { lon: 0.66, lat: 0.02, r: 136000, size: 0.013 },
+  mimas: { lon: 0.24, lat: -0.15, r: 122000, size: 0.011 },
+  iapetus: { lon: 0.80, lat: 0.10, r: 215000, size: 0.012 },
 };
 
 /* ---------------- 场景 ---------------- */
@@ -855,12 +857,17 @@ export class SurfaceScene {
     this.renderer.render(this.quadScene, this.quadCam);
   }
 
-  _renderPost() {
+  /** 用同一套后期渲染任意场景（云顶场景共用这个 renderer 和后期链） */
+  renderExternal(scene, camera) {
+    this._renderPost(scene, camera);
+  }
+
+  _renderPost(scene = this.scene, camera = this.camera) {
     const r = this.renderer;
 
     r.setRenderTarget(this.rtScene);
     r.clear();
-    r.render(this.scene, this.camera);
+    r.render(scene, camera);
 
     this.matBright.uniforms.tSrc.value = this.rtScene.texture;
     this._blit(this.matBright, this.rtBright);

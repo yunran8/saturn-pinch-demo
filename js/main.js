@@ -1,5 +1,6 @@
 import { SpaceScene } from './scene.js';
 import { SurfaceScene } from './surface.js';
+import { CloudScene } from './clouds.js';
 import { BelowScene } from './below.js';
 import { TitanScene } from './titan.js';
 import { HandTracker, buildCalibration } from './hand.js';
@@ -88,12 +89,14 @@ window.addEventListener('unhandledrejection', (e) => showError(`[reject] ${e.rea
 /* ---------------- 场景 ---------------- */
 
 const scene = new SpaceScene(els.canvas);
+// 第 1 层（选中）：太空近景；第 2 层：云顶。
+// 两个场景共用同一个 renderer / 画布 / 后期链，切换时只需要换 scene 和 camera
 const surface = new SurfaceScene(els.surfaceCanvas);
-// 云层之下与云顶共用同一个 renderer / canvas，各有一套场景
+const clouds = new CloudScene(surface.renderer, els.surfaceCanvas, surface);
 const below = new BelowScene(surface.renderer, els.surfaceCanvas);
 const titan = new TitanScene(surface.renderer, els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
-window.__demo = { scene, surface, below, titan, tracker, runCalibration, gestureAction };
+window.__demo = { scene, surface, clouds, below, titan, tracker, runCalibration, gestureAction };
 // 云顶的渲染问题（着色器编译失败 / 后期不可用）直接弹到屏幕上，别只躺在 console 里
 surface.onError = (msg) => {
   console.error(msg);
@@ -267,6 +270,8 @@ function buildMarks(marks) {
 /* 视图管理：space（太空）→ top（云顶）→ below（云层之下）/ titan（土卫六地表）
    space 和 top 之间用 canvas 淡入淡出；其余共用一张画布，
    中间用一次闪白遮住硬切。 */
+/* space（太阳系）→ closeup（选中：太空近景）→ top（云顶）→ below（云层之下）/ titan（土卫六）
+   前两层里的 space 用 canvas 透明度过渡；后面几层共用一张画布，用闪白遮住硬切。 */
 let viewMode = 'space';
 let hoverMoon = null; // 鼠标悬停在哪颗卫星上（悬停时冻结环视）
 let viewSwitching = false;
@@ -276,18 +281,23 @@ const titanMoon = cardPlanet?.moons?.find((m) => m.hasSurface) ?? null;
 function applyView(next) {
   viewMode = next;
   document.body.classList.toggle('surface', next !== 'space');
+  document.body.classList.toggle('closeup', next === 'closeup');
   document.body.classList.toggle('top', next === 'top');
   document.body.classList.toggle('below', next === 'below');
   document.body.classList.toggle('titan', next === 'titan');
   scene.skipRender = next !== 'space';
   els.backBtn.hidden = next !== 'titan';
 
-  // 卫星资料卡只在云顶有效
-  if (next !== 'top') closeDossier();
+  // 卫星资料卡只在这两层有效
+  if (next !== 'top' && next !== 'closeup') closeDossier();
 
-  if (next === 'top') {
+  if (next === 'closeup') {
     surface.resize();
     surface.activate();
+    buildMarks([]); // 这一层看的是星球资料卡，不挂云顶标注
+  } else if (next === 'top') {
+    clouds.resize();
+    clouds.activate();
     buildMarks(cardPlanet.surface.marks);
   } else if (next === 'below') {
     below.resize();
@@ -298,6 +308,15 @@ function applyView(next) {
     titan.activate();
     buildMarks(titanMoon.surfaceMarks);
   }
+}
+
+/** 当前该用哪个场景做投影（卫星位置 / 标注） */
+function activeScene() {
+  if (viewMode === 'closeup') return surface;
+  if (viewMode === 'top') return clouds;
+  if (viewMode === 'below') return below;
+  if (viewMode === 'titan') return titan;
+  return null;
 }
 
 /* ---------------- 卫星入口 + 资料卡 ---------------- */
@@ -340,7 +359,7 @@ function buildSkyMoons(planet) {
 /* 名字贴在 3D 卫星圆盘旁边；准星靠近时亮起来 */
 function updateSkyMoons(px, py) {
   for (const el of els.skyMoons.children) {
-    const p = surface.project('moon:' + el.dataset.id);
+    const p = activeScene()?.project('moon:' + el.dataset.id) ?? { visible: false };
     if (!p.visible) {
       el.classList.add('hide');
       continue;
@@ -354,7 +373,7 @@ function updateSkyMoons(px, py) {
 
 function moonNear(px, py, radius = 46) {
   for (const m of cardPlanet?.moons ?? []) {
-    const p = surface.project('moon:' + m.id);
+    const p = activeScene()?.project('moon:' + m.id) ?? { visible: false };
     if (p.visible && Math.hypot(p.x - px, p.y - py) < radius) return m;
   }
   return null;
@@ -458,7 +477,7 @@ function gestureAction(pose) {
   }
 
   // 云顶：准星对准天上的卫星时，捏合 = 进入
-  if (viewMode === 'top' && pose === 'pinch') {
+  if ((viewMode === 'top' || viewMode === 'closeup') && pose === 'pinch') {
     const m = moonNear(cur.x * view.w, cur.y * view.h, 60);
     if (m) {
       openMoon(m);
@@ -536,8 +555,8 @@ window.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // 云顶：先看是不是点在天上的某颗卫星上
-  if (viewMode === 'top') {
+  // 近景 / 云顶：先看是不是点在天上的某颗卫星上
+  if (viewMode === 'top' || viewMode === 'closeup') {
     const m = moonAt(e.clientX, e.clientY);
     if (m) {
       openMoon(m);
@@ -820,9 +839,16 @@ function tick(now) {
   const py = cur.y * view.h;
 
   scene.hover = scene.settledLevel === 0 && overPlanet;
-  // 等推近动画走到后半段再切云顶，避免看到一张冻在半路的画面
-  const wantView =
-    scene.targetP >= 3 ? 'below' : scene.targetP >= 2 && scene.p > 1.7 ? 'top' : 'space';
+  // 等级 → 视图：
+  //   p < 1  太阳系
+  //   p ≈ 1  近景（太空看土星，卫星从这里进）
+  //   p ≈ 2  云顶
+  //   p ≈ 3  云层之下
+  let wantView = 'space';
+  if (scene.targetP >= 3) wantView = 'below';
+  else if (scene.targetP >= 2) wantView = scene.p > 1.75 ? 'top' : 'closeup';
+  else if (scene.targetP >= 1) wantView = scene.p > 0.55 ? 'closeup' : 'space';
+
   // 土卫六是手动进入的支线：不要被自动视图选择顶回来
   if (viewMode === 'titan') {
     if (scene.targetP < 2) switchView('top');
@@ -831,13 +857,19 @@ function tick(now) {
   }
   scene.update(dt);
 
-  if (viewMode === 'top') {
-    // 准星靠近卫星时冻结环视，否则目标会从准星下滑走
+  if (viewMode === 'closeup') {
+    // 近景层：准星靠近卫星时冻结环视
     const overMoon = moonNear(px, py, 60);
     if (hoverMoon || overMoon) surface.holdLook();
     else surface.look(cur.x, cur.y);
     surface.update(dt);
-    updateMarks(surface);
+    updateSkyMoons(px, py);
+  } else if (viewMode === 'top') {
+    const overMoon = moonNear(px, py, 60);
+    if (hoverMoon || overMoon) clouds.holdLook();
+    else clouds.look(cur.x, cur.y);
+    clouds.update(dt);
+    updateMarks(clouds);
     updateSkyMoons(px, py);
   } else if (viewMode === 'below') {
     below.look(cur.x, cur.y);
@@ -879,8 +911,8 @@ function tick(now) {
   // 标题
   const titles = [
     ['太阳系', 'SOLAR SYSTEM'],
-    ['土星', 'SATURN'],
     ['土星 · 近景', 'SATURN CLOSE-UP'],
+    ['土星 · 云顶', 'CLOUD TOPS'],
     ['土星 · 云下', 'UNDER THE CLOUDS'],
   ];
   const t =
