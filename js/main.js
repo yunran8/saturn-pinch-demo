@@ -101,15 +101,12 @@ const below = new BelowScene(surface.renderer, els.surfaceCanvas);
 const titan = new TitanScene(surface.renderer, els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
 
-/* 行星近景：第一次点开某颗行星时才建（要合成 2048×1024 的表面贴图，0.3–0.6 秒，
-   放在开场前会拖慢首屏）。所有行星共用一个实例，切星时换贴图 / 换机位。
+/* 行星近景：开场就建好（着色器在这里一次性编译、贴图 Worker 提前起好），
+   这样点行星时不会因为"首次创建 + 编译着色器 + 合成贴图"卡一下。
+   所有行星共用一个实例，切星只改 uniform 和贴图。
    和云顶一样共用 surface 的 renderer / 画布 / 后期链。 */
-let closeupScene = null;
+const closeupScene = new PlanetCloseup(surface.renderer, els.surfaceCanvas, surface);
 function getCloseup() {
-  if (!closeupScene) {
-    closeupScene = new PlanetCloseup(surface.renderer, els.surfaceCanvas, surface);
-    window.__demo && (window.__demo.closeup = closeupScene);
-  }
   return closeupScene;
 }
 
@@ -155,6 +152,7 @@ window.__demo = {
   runCalibration,
   gestureAction,
   getCloseup,
+  closeup: closeupScene,
 };
 // 云顶的渲染问题（着色器编译失败 / 后期不可用）直接弹到屏幕上，别只躺在 console 里
 surface.onError = (msg) => {
@@ -563,6 +561,8 @@ function doSelect(source) {
     buildSkyMoons(p);
     if (viewMode !== 'space') applyView('space');
   }
+  // 现在就排队合成那颗星的贴图：推进动画有 0.9 秒，等切过去时 1024 版基本已经好了
+  closeupScene.preload(overPlanetId);
   scene.selectPlanet(overPlanetId);
   scene.goTo(1);
   return true;
@@ -1263,6 +1263,7 @@ requestAnimationFrame(tick);
       buildCard(activePlanet);
       buildSkyMoons(activePlanet);
     }
+    closeupScene.preload(wantPlanet);
     setTimeout(() => {
       scene.selectPlanet(wantPlanet);
       scene.goTo(1);

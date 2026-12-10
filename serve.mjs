@@ -50,15 +50,46 @@ const server = http.createServer((req, res) => {
       return;
     }
     const type = MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
-    const headers = {
+    const baseHeaders = {
       'Content-Type': type,
-      'Content-Length': stat.size,
       'Cache-Control': 'no-cache',
       // MediaPipe 会开 worker，这里放开同源限制即可
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'credentialless',
+      // 支持按字节取：视频没有 Range 就没法拖动进度条（抽帧、录屏回看都要它）
+      'Accept-Ranges': 'bytes',
     };
-    res.writeHead(200, headers);
+
+    const range = req.headers.range;
+    const m = range && /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (m) {
+      let start = m[1] === '' ? null : Number(m[1]);
+      let end = m[2] === '' ? null : Number(m[2]);
+      if (start === null && end === null) {
+        res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${stat.size}` }).end();
+        return;
+      }
+      if (start === null) {
+        // bytes=-N：最后 N 字节
+        start = Math.max(0, stat.size - end);
+        end = stat.size - 1;
+      } else if (end === null || end >= stat.size) {
+        end = stat.size - 1;
+      }
+      if (start > end || start >= stat.size) {
+        res.writeHead(416, { ...baseHeaders, 'Content-Range': `bytes */${stat.size}` }).end();
+        return;
+      }
+      res.writeHead(206, {
+        ...baseHeaders,
+        'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+        'Content-Length': end - start + 1,
+      });
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+      return;
+    }
+
+    res.writeHead(200, { ...baseHeaders, 'Content-Length': stat.size });
     fs.createReadStream(filePath).pipe(res);
   });
 });

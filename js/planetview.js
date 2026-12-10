@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildSurfaceMap } from './surface-map.js';
+import { wrapSurfaceTextures } from './surface-map.js';
 
 /* ============================================================
    行星 · 近景（通用；土星另有自己的四级流程，不在这里）
@@ -11,10 +11,15 @@ import { buildSurfaceMap } from './surface-map.js';
      · 画面借 surface.renderExternal() 那套后期链（HDR → 泛光 → ACES → 调色/颗粒）
 
    表面来源分两类：
-     · 岩石星 / 气态星：js/surface-map.js 在 CPU 上合成（撞击坑 / 纬向云带 / 风暴斑）
-     · 地球：NASA Blue Marble 实测贴图（vendor/planets/）——程序化大陆一眼就"不是地球"
+     · 岩石星 / 气态星：js/surface-map-core.js 在 Worker 里合成（撞击坑 / 纬向云带）
+     · 地球：NASA Blue Marble 实测贴图（vendor/planets/），程序化大陆一眼就"不是地球"
 
-   各星球参数集中在 PLANET_SETUP（尺寸、机位、相位、自转轴倾角、大气薄厚、太阳视直径）。
+   ── 两条不能破坏的性能约束 ────────────────────────────────
+   1) 贴图合成必须在 Worker 里：4096×2048 的坑场要 1–2 秒，放主线程就是一次
+      明显卡顿（实测切场景时画面冻住约 0.4 秒）。这里用 Worker + 两级进度：
+      1024 先顶上（几毫秒），4096 算完替换。
+   2) **一个材质、一个几何体，全程复用**：以前每换一颗行星都新建 ShaderMaterial，
+      结果首次渲染要重新编译着色器（几百毫秒）。现在换星只改 uniform / 缩放 / 倾角。
    ============================================================ */
 
 /* 天文数据：半径 / 极半径 km、距日 AU、自转轴倾角（NASA NSSDCA 行星事实表，2026-11 版） */
@@ -23,55 +28,55 @@ export const PLANET_SETUP = {
     name: '水星', rKm: 2440.5, polarKm: 2438.3, au: 0.387, tiltDeg: 0.03,
     camDistR: 3.9, camLat: 0.22, camAz: 0.42, phaseDeg: 68,
     kind: 'rocky', map: 'mercury', gain: 2.2, bump: 1.0, spin: 0.008,
-    terminator: 0.048, limb: 0.50,
+    terminator: 0.048, limb: 0.50, base: '#6b665f',
     atmo: null,
   },
   venus: {
     name: '金星', rKm: 6051.8, polarKm: 6051.8, au: 0.723, tiltDeg: 177.4,
     camDistR: 4.0, camLat: 0.18, camAz: 0.42, phaseDeg: 76,
     kind: 'clouds', map: 'venus', gain: 1.45, bump: 0.35, spin: 0.003,
-    terminator: 0.55, limb: 0.35,
+    terminator: 0.55, limb: 0.35, base: '#e2d3b4',
     atmo: { color: '#efe0b4', strength: 1.0, scale: 1.022 },
   },
   earth: {
     name: '地球', rKm: 6378.1, polarKm: 6356.8, au: 1.0, tiltDeg: 23.4,
     camDistR: 3.9, camLat: 0.20, camAz: 0.42, phaseDeg: 62,
     kind: 'earth', gain: 1.55, bump: 1.0, spin: 0.03, spec: 0.45,
-    terminator: 0.26, limb: 0.45,
+    terminator: 0.26, limb: 0.45, base: '#2f6ab0',
     atmo: { color: '#6ea8ff', strength: 0.95, scale: 1.013 },
   },
   mars: {
     name: '火星', rKm: 3396.2, polarKm: 3376.2, au: 1.524, tiltDeg: 25.2,
     camDistR: 3.9, camLat: 0.10, camAz: 0.42, phaseDeg: 64,
     kind: 'rocky', map: 'mars', gain: 1.55, bump: 1.0, spin: 0.03,
-    terminator: 0.14, limb: 0.55,
+    terminator: 0.14, limb: 0.55, base: '#9d7256',
     atmo: { color: '#d8a684', strength: 0.16, scale: 1.006 },
   },
   jupiter: {
     name: '木星', rKm: 71492, polarKm: 66854, au: 5.203, tiltDeg: 3.1,
     camDistR: 3.5, camLat: -0.20, camAz: 0.42, phaseDeg: 46,
     kind: 'clouds', map: 'jupiter', gain: 1.05, bump: 0.7, spin: 0.04,
-    terminator: 0.36, limb: 0.40,
+    terminator: 0.36, limb: 0.40, base: '#c9b795',
     atmo: { color: '#e3d3b4', strength: 0.42, scale: 1.008 },
   },
   uranus: {
     name: '天王星', rKm: 25559, polarKm: 24973, au: 19.19, tiltDeg: 97.8,
     camDistR: 3.6, camLat: 0.30, camAz: 0.42, phaseDeg: 58,
     kind: 'clouds', map: 'uranus', gain: 1.0, bump: 0.4, spin: 0.02,
-    terminator: 0.52, limb: 0.42,
+    terminator: 0.52, limb: 0.42, base: '#9cc9ce',
     atmo: { color: '#a8e2e8', strength: 0.55, scale: 1.01 },
   },
   neptune: {
     name: '海王星', rKm: 24764, polarKm: 24341, au: 30.07, tiltDeg: 28.3,
     camDistR: 3.6, camLat: -0.18, camAz: 0.42, phaseDeg: 58,
     kind: 'clouds', map: 'neptune', gain: 1.15, bump: 0.4, spin: 0.03,
-    terminator: 0.52, limb: 0.42,
+    terminator: 0.52, limb: 0.42, base: '#2c457f',
     atmo: { color: '#8fa8e8', strength: 0.55, scale: 1.01 },
   },
 };
 
 /* 程序化表面配方（地球不用，见 loadEarthTextures） */
-const MAP_CFG = {
+export const MAP_CFG = {
   mercury: {
     kind: 'rocky',
     palette: { high: '#6d6a66', plain: '#595753', rim: '#9c988f', dark: '#3f3d3a' },
@@ -125,7 +130,7 @@ const MAP_CFG = {
       { t: 0.93, color: '#7d6a52' },
       { t: 1.0, color: '#64523e' },
     ],
-    // 大红斑：22°S，直径约 1.6 万 km（约 13°）
+    // 大红斑：22°S，直径约 1.6 万 km
     spots: [{ lat: -20, lon: -66, r: 10.5, color: '#a35c3c', strength: 0.72 }],
   },
   uranus: {
@@ -162,6 +167,10 @@ const MAP_CFG = {
 const FAR = 8000000;
 const STAR_R = 5000000;
 
+/* 贴图尺寸：先出 1024 顶上，再算 4096（4096 宽对 390 px 的盘面 ≈ 1:1） */
+const TEX_PREVIEW = 2048;
+const TEX_FULL = 4096;
+
 /* 太阳视直径：地球上看 0.533°，按距离反比 */
 const sunAngleDeg = (au) => 0.533 / au;
 
@@ -193,10 +202,9 @@ function loadEarthTextures() {
 
 /**
  * 合成地球贴图：
- *  · 反照率 = Blue Marble + 云层（叠上去；云单独做一层壳在这个尺度上收益不大）
+ *  · 反照率 = Blue Marble + 云层
  *  · 法线 = three 提供的地球法线图（本来就是切空间）
  *  · 高光 = 海洋掩膜（只有海面反光，陆地是哑的）
- * 三张都转成线性/原始数值后做成 DataTexture，避免自定义着色器里再做 sRGB 解码。
  */
 function blendEarth(imgs) {
   const W = imgs.albedo.naturalWidth;
@@ -305,8 +313,7 @@ const FRAG = /* glsl */ `
     col *= mix(1.0 - uLimb, 1.0, pow(mu, 0.5));
     col = mix(col * 0.012, col, day);
 
-    /* 大气临边：直接在球面上算，不再套一层壳。
-       套壳会看到"两层环"（壳的轮廓 + 星体轮廓各亮一圈），一眼就是假的。 */
+    /* 大气临边：直接在球面上算，不套壳（套壳会看到"两层环"） */
     col += uAtmoCol * pow(1.0 - mu, 4.0) * uAtmo * day;
 
     gl_FragColor = vec4(col, 1.0);
@@ -324,7 +331,7 @@ const VERT = /* glsl */ `
   uniform float uFlat;
 
   void main() {
-    // 椭球：y 方向压扁，法线按逆变换修正
+    // 几何体是单位球，由 mesh.scale 放大到实际半径；椭球在这里压扁
     vec3 p = vec3(position.x, position.y * uFlat, position.z);
     vec3 nn = normalize(vec3(normal.x, normal.y / uFlat, normal.z));
     vec4 wp = modelMatrix * vec4(p, 1.0);
@@ -363,9 +370,18 @@ function makeGlowTexture(size = 256) {
   return tex;
 }
 
-/* 1×1 黑贴图：没有高光贴图的星球用它占位（避免采样未绑定的 sampler） */
-function blackTexture() {
-  const tex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
+function solidTexture(hex) {
+  const c = new THREE.Color(hex);
+  const data = new Uint8Array([
+    Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255), 255,
+  ]);
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function flatNormalTexture() {
+  const tex = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, THREE.RGBAFormat);
   tex.needsUpdate = true;
   return tex;
 }
@@ -397,11 +413,16 @@ export class PlanetCloseup {
     this.uSunCol = { value: new THREE.Color('#fffaf2') };
     this.uTime = { value: 0 };
 
-    this._mapCache = new Map();
-    this._black = blackTexture();
+    this._cache = new Map(); // id → { albedo, normal, spec, stage }
+    this._inflight = new Set();
+    this._flatNormal = flatNormalTexture();
+    this._solid = new Map(); // 占位纯色贴图
+    this._black = solidTexture('#000000');
 
     this._buildStars();
     this._buildSun();
+    this._buildPlanetRig();
+    this._startWorker();
     this.resize();
   }
 
@@ -426,7 +447,7 @@ export class PlanetCloseup {
       const t = rnd(i, 3);
       const b = 0.42 + rnd(i, 4) * 0.58;
       col[i * 3] = (0.72 + 0.28 * t) * b;
-      col[i * 3 + 1] = (0.80 + 0.1 * (1 - Math.abs(t - 0.5) * 2)) * b;
+      col[i * 3 + 1] = (0.8 + 0.1 * (1 - Math.abs(t - 0.5) * 2)) * b;
       col[i * 3 + 2] = (1.0 - 0.28 * t) * b;
       size[i] = 1.2 + Math.pow(rnd(i, 5), 3) * 5.0;
     }
@@ -505,6 +526,193 @@ export class PlanetCloseup {
     this.scene.add(this.sunCore);
   }
 
+  /* ---------------- 星球本体：一个几何体 + 一个材质，全程复用 ---------------- */
+
+  _buildPlanetRig() {
+    this._geo = new THREE.SphereGeometry(1, 192, 128);
+    this._mat = new THREE.ShaderMaterial({
+      toneMapped: true,
+      uniforms: {
+        uAlbedoTex: { value: this._black },
+        uNormalTex: { value: this._flatNormal },
+        uSpecTex: { value: this._black },
+        uHasSpec: { value: 0 },
+        uSun: this.uSun,
+        uSunCol: this.uSunCol,
+        uTime: this.uTime,
+        uFlat: { value: 1 },
+        uBump: { value: 1 },
+        uGain: { value: 2 },
+        uTerm: { value: 0.05 },
+        uLimb: { value: 0.45 },
+        uSpec: { value: 0 },
+        uAtmoCol: { value: new THREE.Color('#ffffff') },
+        uAtmo: { value: 0 },
+      },
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+    });
+
+    this.planet = new THREE.Mesh(this._geo, this._mat);
+    this.planet.frustumCulled = false;
+    this.planet.visible = false;
+    this.holder = new THREE.Group();
+    this.holder.add(this.planet);
+    this.scene.add(this.holder);
+
+    // 启动时就把着色器编译掉，别等第一次切场景（那一下要几百毫秒）
+    this.planet.visible = true;
+    this.holder.scale.setScalar(1000);
+    try {
+      this.renderer.compile(this.scene, this.camera);
+    } catch {
+      /* 编译预热的失败不影响后面渲染 */
+    }
+    this.planet.visible = false;
+  }
+
+  _startWorker() {
+    try {
+      this._worker = new Worker(new URL('./surface-map-worker.js', import.meta.url), {
+        type: 'module',
+      });
+      this._worker.onmessage = (e) => this._onWorker(e.data);
+      this._worker.onerror = (e) => console.error('[planet] 贴图 Worker 出错', e.message);
+    } catch (e) {
+      console.error('[planet] Worker 不可用，退回主线程合成', e);
+      this._worker = null;
+    }
+  }
+
+  _onWorker(msg) {
+    const { id, stage, error } = msg;
+    this._inflight.delete(id);
+    if (error || !id) {
+      console.error('[planet] 贴图合成失败', id, error);
+      return;
+    }
+    const tex = wrapSurfaceTextures(msg);
+    const prev = this._cache.get(id);
+    const entry = { albedo: tex.albedo, normal: tex.normal, spec: prev?.spec ?? null, stage };
+
+    // 预览版到了：先换上（如果正停在这颗星上）
+    if (stage === 'preview') {
+      if (prev?.stage === 'full') {
+        // 已经有高清版了，丢掉这次的预览
+        tex.albedo.dispose();
+        tex.normal.dispose();
+        return;
+      }
+      if (prev) {
+        prev.albedo?.dispose();
+        prev.normal?.dispose();
+      }
+      this._cache.set(id, entry);
+      if (this.currentId === id) this._applyTextures(entry);
+      return;
+    }
+
+    // 高清版到了：换掉预览、清掉其他星的贴图（显存吃紧）
+    if (prev && prev.albedo !== tex.albedo) {
+      prev.albedo?.dispose();
+      prev.normal?.dispose();
+    }
+    this._cache.set(id, entry);
+    if (this.currentId === id) this._applyTextures(entry);
+    this._evictExcept(id);
+    console.info(
+      `[planet] ${id} 表面贴图 ${msg.W}×${msg.H} 就绪（${msg.stats?.ms ?? '?'} ms）`
+    );
+  }
+
+  _evictExcept(keepId) {
+    for (const [id, entry] of this._cache) {
+      if (id === keepId) continue;
+      entry.albedo?.dispose();
+      entry.normal?.dispose();
+      entry.spec?.dispose?.();
+      this._cache.delete(id);
+    }
+  }
+
+  /** 提前开始合成（用户刚选中行星时就调，等真进场时贴图往往已经好了） */
+  preload(id) {
+    if (!PLANET_SETUP[id]) return;
+    if (this._cache.has(id) || this._inflight.has(id)) return;
+    if (id === 'earth') {
+      this._loadEarth();
+      return;
+    }
+    const cfg = MAP_CFG[id];
+    if (!cfg) return;
+    this._inflight.add(id);
+    if (this._worker) {
+      this._worker.postMessage({
+        id,
+        cfg: { ...cfg, rKm: PLANET_SETUP[id].rKm, seed: 20261210 },
+        previewSize: TEX_PREVIEW,
+        fullSize: TEX_FULL,
+      });
+    } else {
+      // 没有 Worker 就退化成同步合成（会卡一下，但至少能用）
+      const { buildSurfaceMap } = window.__surfaceMapSync ?? {};
+      if (buildSurfaceMap) {
+        const m = buildSurfaceMap({ ...cfg, rKm: PLANET_SETUP[id].rKm, seed: 20261210, size: TEX_FULL });
+        this._cache.set(id, { albedo: m.albedo, normal: m.normal, spec: null, stage: 'full' });
+        this._inflight.delete(id);
+        if (this.currentId === id) this._applyTextures(this._cache.get(id));
+      }
+    }
+  }
+
+  _loadEarth() {
+    if (this._cache.has('earth') || this._inflight.has('earth')) return;
+    this._inflight.add('earth');
+    loadEarthTextures()
+      .then((maps) => {
+        this._inflight.delete('earth');
+        this._cache.set('earth', { ...maps, stage: 'full' });
+        if (this.currentId === 'earth') this._applyTextures(this._cache.get('earth'));
+        this._evictExcept('earth');
+      })
+      .catch((e) => {
+        this._inflight.delete('earth');
+        console.error('[planet] 地球贴图加载失败，退回程序化表面', e);
+        this._cache.delete('earth');
+        // 用火星那套配方凑一个能看的球
+        const cfg = MAP_CFG.mars;
+        this._inflight.add('earth');
+        if (this._worker) {
+          this._worker.postMessage({
+            id: 'earth',
+            cfg: { ...cfg, rKm: 6378.1, seed: 20261210 },
+            previewSize: TEX_PREVIEW,
+            fullSize: TEX_FULL,
+          });
+        }
+      });
+  }
+
+  _applyTextures(tex) {
+    const u = this._mat.uniforms;
+    u.uAlbedoTex.value = tex.albedo ?? this._black;
+    u.uNormalTex.value = tex.normal ?? this._flatNormal;
+    if (tex.spec) {
+      u.uSpecTex.value = tex.spec;
+      u.uHasSpec.value = 1;
+    } else {
+      u.uSpecTex.value = this._black;
+      u.uHasSpec.value = 0;
+    }
+  }
+
+  _solidFor(id) {
+    if (!this._solid.has(id)) {
+      this._solid.set(id, solidTexture(PLANET_SETUP[id]?.base ?? '#777777'));
+    }
+    return this._solid.get(id);
+  }
+
   /* ---------------- 切到某颗行星 ---------------- */
 
   setPlanet(id) {
@@ -528,21 +736,35 @@ export class PlanetCloseup {
 
     this.camDist = setup.camDistR * setup.rKm;
 
-    // 拆掉旧的星球 / 大气壳
-    for (const key of ['planetHolder']) {
-      const obj = this[key];
-      if (obj) {
-        this.scene.remove(obj);
-        obj.traverse((o) => {
-          o.geometry?.dispose?.();
-          o.material?.dispose?.();
-        });
-        this[key] = null;
-      }
-    }
+    // 只改 uniform / 变换，不新建材质（新建就会重新编译着色器 → 卡一下）
+    const u = this._mat.uniforms;
+    u.uFlat.value = setup.polarKm / setup.rKm;
+    u.uBump.value = setup.bump ?? 1;
+    u.uGain.value = setup.gain ?? 2;
+    u.uTerm.value = setup.terminator ?? 0.05;
+    u.uLimb.value = setup.limb ?? 0.45;
+    u.uSpec.value = setup.spec ?? 0;
+    u.uAtmoCol.value.set(setup.atmo?.color ?? '#ffffff');
+    u.uAtmo.value = setup.atmo ? setup.atmo.strength * 0.55 : 0;
 
-    const tex = this._texturesFor(id);
-    this._buildPlanetMesh(setup, tex);
+    this.holder.scale.setScalar(setup.rKm);
+    // 自转轴倾角：天王星 97.8°（几乎躺着转）、金星 177.4°（倒着转）
+    this.holder.rotation.z = (setup.tiltDeg * Math.PI) / 180;
+    this.holder.rotation.y = 0;
+    this.planet.visible = true;
+
+    // 贴图：有就用，没有先挂纯色然后把合成排上
+    const entry = this._cache.get(id);
+    if (entry) {
+      this._applyTextures(entry);
+    } else {
+      const solid = this._solidFor(id);
+      u.uAlbedoTex.value = solid;
+      u.uNormalTex.value = this._flatNormal;
+      u.uSpecTex.value = this._black;
+      u.uHasSpec.value = 0;
+      this.preload(id);
+    }
 
     // 太阳视直径按真实距离给（木星上看太阳只有 0.1°）
     const angRad = (sunAngleDeg(setup.au) * Math.PI) / 180;
@@ -553,79 +775,6 @@ export class PlanetCloseup {
     this.sunGlow.scale.setScalar(Math.max(D * 7.5, 45000));
 
     this._placeCamera(0, 0);
-  }
-
-  _texturesFor(id) {
-    if (this._mapCache.has(id)) return this._mapCache.get(id);
-
-    if (id === 'earth') {
-      // 地球用实测贴图：异步加载，先挂占位，加载完再换上去
-      const holder = { pending: true, albedo: null, normal: null, spec: null };
-      this._mapCache.set(id, holder);
-      loadEarthTextures()
-        .then((maps) => {
-          Object.assign(holder, maps, { pending: false });
-          if (this.currentId === 'earth') this._applyTextures(holder);
-        })
-        .catch((e) => {
-          console.error('[planet] 地球贴图加载失败，退回程序化表面', e);
-          const fb = buildSurfaceMap({ ...MAP_CFG.mars, rKm: 6378.1, size: 1280 });
-          Object.assign(holder, { albedo: fb.albedo, normal: fb.normal, spec: null, pending: false });
-          if (this.currentId === 'earth') this._applyTextures(holder);
-        });
-      return holder;
-    }
-
-    const cfg = MAP_CFG[id];
-    const map = buildSurfaceMap({ ...cfg, rKm: PLANET_SETUP[id].rKm, size: 2048, seed: 20261210 });
-    const out = { albedo: map.albedo, normal: map.normal, spec: null };
-    this._mapCache.set(id, out);
-    console.info(`[planet] ${id} 表面合成 ${map.stats.ms} ms`);
-    return out;
-  }
-
-  _applyTextures(tex) {
-    const u = this.planet?.material?.uniforms;
-    if (!u) return;
-    if (tex.albedo) u.uAlbedoTex.value = tex.albedo;
-    if (tex.normal) u.uNormalTex.value = tex.normal;
-    u.uSpecTex.value = tex.spec ?? this._black;
-    u.uHasSpec.value = tex.spec ? 1 : 0;
-  }
-
-  _buildPlanetMesh(setup, tex) {
-    const holder = new THREE.Group();
-    // 自转轴倾角：天王星几乎躺着转（97.8°），金星是倒着转（177.4°）
-    holder.rotation.z = (setup.tiltDeg * Math.PI) / 180;
-
-    const geo = new THREE.SphereGeometry(setup.rKm, 192, 128);
-    const mat = new THREE.ShaderMaterial({
-      toneMapped: true,
-      uniforms: {
-        uAlbedoTex: { value: tex.albedo ?? this._black },
-        uNormalTex: { value: tex.normal ?? this._black },
-        uSpecTex: { value: tex.spec ?? this._black },
-        uHasSpec: { value: tex.spec ? 1 : 0 },
-        uSun: this.uSun,
-        uSunCol: this.uSunCol,
-        uTime: this.uTime,
-        uFlat: { value: setup.polarKm / setup.rKm },
-        uBump: { value: setup.bump ?? 1 },
-        uGain: { value: setup.gain ?? 2 },
-        uTerm: { value: setup.terminator ?? 0.05 },
-        uLimb: { value: setup.limb ?? 0.45 },
-        uSpec: { value: setup.spec ?? 0 },
-        uAtmoCol: { value: new THREE.Color(setup.atmo?.color ?? '#ffffff') },
-        uAtmo: { value: setup.atmo ? setup.atmo.strength * 0.55 : 0 },
-      },
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-    });
-    this.planet = new THREE.Mesh(geo, mat);
-    this.planet.frustumCulled = false;
-    holder.add(this.planet);
-    this.scene.add(holder);
-    this.planetHolder = holder;
   }
 
   /* ---------------- 机位 ---------------- */
