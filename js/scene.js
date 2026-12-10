@@ -479,20 +479,20 @@ export class SpaceScene {
       let cg;
       let cb;
       if (t < 0.22) {
-        cr = 0.62; cg = 0.76; cb = 1.0; // 蓝白（热星）
+        cr = 0.74; cg = 0.84; cb = 1.0; // 蓝白（热星）
       } else if (t < 0.72) {
         cr = 1.0; cg = 0.98; cb = 0.94; // 白
       } else if (t < 0.92) {
         cr = 1.0; cg = 0.9; cb = 0.72; // 黄
       } else {
-        cr = 1.0; cg = 0.66; cb = 0.42; // 橙（冷星）
+        cr = 1.0; cg = 0.76; cb = 0.56; // 橙（冷星）
       }
-      const b = 0.55 + Math.pow(Math.random(), 2.0) * 1.05;
+      const b = 0.45 + Math.pow(Math.random(), 2.2) * 0.75;
       col[i * 3] = cr * b;
       col[i * 3 + 1] = cg * b;
       col[i * 3 + 2] = cb * b;
 
-      size[i] = 0.9 + Math.pow(Math.random(), 3.0) * 4.2;
+      size[i] = 0.7 + Math.pow(Math.random(), 3.2) * 2.6;
     }
 
     const geo = new THREE.BufferGeometry();
@@ -527,7 +527,7 @@ export class SpaceScene {
           vec2 d = gl_PointCoord - 0.5;
           float r = length(d);
           if (r > 0.5) discard;
-          float a = pow(1.0 - r * 2.0, 2.0);
+          float a = smoothstep(0.5, 0.08, r);
           gl_FragColor = vec4(vCol, a * uOpacity);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -543,17 +543,16 @@ export class SpaceScene {
     this.starMats.push({ mat, base: 0.95, phase: Math.random() * Math.PI * 2, isPoints: true });
   }
 
-  /* 银河穹顶：一条倾斜的亮带 + 暗尘带 + 几团星云 */
+  /* 银河穹顶：亮带是"密集的小星"，不是一片雾。
+     真实夜空里银河之所以看得见，是因为那条带上恒星密度高一个量级，
+     暗尘带则是"星被挡住了"留下的空缺——所以这里用密度场控制星的出现概率。 */
   _buildMilkyWay() {
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       depthTest: false,
       fog: false,
-      uniforms: {
-        uGalN: { value: new THREE.Vector3(0.34, 0.86, -0.38).normalize() },
-        uTime: { value: 0 },
-      },
+      uniforms: { uGalN: { value: new THREE.Vector3(0.34, 0.86, -0.38).normalize() } },
       vertexShader: /* glsl */ `
         varying vec3 vDir;
         void main() {
@@ -565,9 +564,8 @@ export class SpaceScene {
         precision highp float;
         varying vec3 vDir;
         uniform vec3 uGalN;
-        uniform float uTime;
 
-        float hash(vec2 p) {
+        float hash21(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
           p += dot(p, p + 45.32);
           return fract(p.x * p.y);
@@ -575,50 +573,48 @@ export class SpaceScene {
         float vnoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
           vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+          return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+                     mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
         }
         float fbm2(vec2 p) {
           float s = 0.0, a = 0.5;
           mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-          for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = rot * p * 2.03; a *= 0.5; }
+          for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = rot * p * 2.03; a *= 0.5; }
           return s;
         }
 
         void main() {
           vec3 d = normalize(vDir);
-          float b = dot(d, uGalN);          // 到银道面的距离
-          float band = exp(-pow(b * 4.2, 2.0));
-          float halo = exp(-pow(b * 1.6, 2.0)) * 0.10;
+          float lon = atan(d.z, d.x);
+          float lat = asin(clamp(d.y, -1.0, 1.0));
+          float b = dot(d, uGalN);
 
-          // 沿银道面的团块结构（经度方向拉长）
-          vec2 sph = vec2(atan(d.z, d.x) * 1.5, asin(clamp(d.y, -1.0, 1.0)) * 7.0);
-          float clouds = fbm2(sph * 2.4 + 1.7);
-          float dust = fbm2(sph * 6.5 + 4.3);
+          // 银河的"密度"，不是"亮度"
+          float band = exp(-pow(b * 5.6, 2.0));
+          vec2 q = vec2(lon * 2.0, lat * 8.5);
+          float cl = fbm2(q * 2.0 + 3.1);
+          float dust = fbm2(q * 6.0 + 1.7);
+          float lane = exp(-pow((b - 0.008) * 16.0, 2.0)) * smoothstep(0.46, 0.78, dust);
 
-          // 暗尘带：银道面中间那条黑缝
-          float lane = exp(-pow((b - 0.015) * 16.0, 2.0)) * smoothstep(0.42, 0.78, dust);
+          float dens = band * (0.12 + 0.62 * cl);
+          dens *= 1.0 - 0.88 * lane;          // 尘带 = 星被挡住
 
-          vec3 cool = vec3(0.24, 0.36, 0.74);
-          vec3 warm = vec3(0.86, 0.84, 0.80);
-          float cl = pow(clamp(clouds, 0.0, 1.0), 1.8);
-          vec3 col = mix(cool, warm, cl) * (band * (0.18 + 1.35 * cl) + halo);
-          col *= 1.0 - 0.78 * lane;
+          // 颗粒：方向空间上的小格，每格最多一颗小星
+          vec2 sp = vec2(lon, lat) * 560.0;
+          vec2 cell = floor(sp);
+          vec2 f = fract(sp) - 0.5;
+          float rnd = hash21(cell);
+          float pick = step(1.0 - dens * 0.62, rnd);
+          float dotSize = smoothstep(0.40, 0.0, length(f));
+          float bright = 0.22 + 0.5 * hash21(cell + 19.7);
+          vec3 tint = mix(vec3(0.80, 0.86, 1.0), vec3(1.0, 0.92, 0.80), hash21(cell + 7.3));
 
-          // 几团星云（固定方向，淡淡的紫/青）
-          vec3 n1 = normalize(vec3(-0.62, 0.30, 0.72));
-          vec3 n2 = normalize(vec3(0.70, -0.22, 0.68));
-          vec3 n3 = normalize(vec3(0.10, 0.62, -0.78));
-          col += vec3(0.30, 0.16, 0.42) * pow(max(dot(d, n1), 0.0), 30.0) * 0.16;
-          col += vec3(0.06, 0.26, 0.32) * pow(max(dot(d, n2), 0.0), 38.0) * 0.14;
-          col += vec3(0.26, 0.20, 0.40) * pow(max(dot(d, n3), 0.0), 26.0) * 0.10;
+          vec3 col = tint * pick * dotSize * bright * (0.35 + 0.75 * dens);
 
-          // 星尘颗粒感：亮带里的细碎亮点
-          vec2 gp = vec2(atan(d.z, d.x), asin(clamp(d.y, -1.0, 1.0))) * 260.0;
-          float grain = step(0.9968, hash(floor(gp))) * band;
-          col += vec3(0.95, 0.97, 1.0) * grain * 0.55;
+          // 真实银河还有一层未分解的暗光（很淡，别做成云）
+          col += vec3(0.55, 0.62, 0.85) * dens * 0.055;
+          col += vec3(0.85, 0.76, 0.62) * band * cl * 0.012;
 
-          col *= 0.24;
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -631,8 +627,6 @@ export class SpaceScene {
     this.milkyWay.renderOrder = -10;
     this.scene.add(this.milkyWay);
   }
-
-
   _buildSun() {
     this.sun = new THREE.Mesh(
       new THREE.SphereGeometry(1.0, 48, 48),
