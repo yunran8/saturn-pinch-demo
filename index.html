@@ -78,7 +78,7 @@
     <header class="cmp-head">
       <div>
         <p class="cmp-eyebrow">SIZE COMPARISON · 赤道直径</p>
-        <h2 class="cmp-title">土星有多大</h2>
+        <h2 class="cmp-title" id="cmpTitle">土星有多大</h2>
       </div>
       <button type="button" id="compareClose" class="cmp-close" aria-label="关闭对比">×</button>
     </header>
@@ -86,15 +86,15 @@
     <div class="cmp-stage" id="cmpStage">
       <figure class="cmp-item">
         <div class="cmp-ball cmp-saturn" id="cmpSaturn"></div>
-        <figcaption><b>土星</b><span>120,536 km</span></figcaption>
+        <figcaption><b id="cmpNameA">土星</b><span id="cmpSizeA">120,536 km</span></figcaption>
       </figure>
       <figure class="cmp-item">
         <div class="cmp-ball cmp-earth" id="cmpEarth"></div>
-        <figcaption><b>地球</b><span>12,756 km</span></figcaption>
+        <figcaption><b>地球</b><span id="cmpSizeB">12,756 km</span></figcaption>
       </figure>
     </div>
 
-    <p class="cmp-note">
+    <p class="cmp-note" id="cmpNote">
       土星赤道直径是地球的 <b>9.4 倍</b>：并排能放下 <b>9 个半</b>地球，表面积能铺下 <b>89 个</b>地球。
       两个球按同一比例画，没有夸张；这里只比球体本身，<b>不含光环</b>。
     </p>
@@ -109,7 +109,7 @@
     <header class="cmp-head">
       <div>
         <p class="cmp-eyebrow">DENSITY · 平均密度</p>
-        <h2 class="cmp-title">土星能浮在水上</h2>
+        <h2 class="cmp-title" id="dnsTitle">土星能浮在水上</h2>
       </div>
       <button type="button" id="densityClose" class="cmp-close" aria-label="关闭">×</button>
     </header>
@@ -162,6 +162,24 @@
     <div class="ring-body" id="ringBody"></div>
 
     <p class="cmp-note" id="ringNote"></p>
+  </div>
+</section>
+
+<!-- 风速：三条同比例横条（点云顶「风速」标注） -->
+<section id="wind" class="wind" hidden aria-hidden="true" aria-modal="true" role="dialog"
+  aria-label="土星风速与音速、地球最强台风的对比">
+  <div class="cmp-inner">
+    <header class="cmp-head">
+      <div>
+        <p class="cmp-eyebrow">WIND · 云顶风</p>
+        <h2 class="cmp-title">比声音还快</h2>
+      </div>
+      <button type="button" id="windClose" class="cmp-close" aria-label="关闭">×</button>
+    </header>
+
+    <div class="wind-body" id="windBody"></div>
+
+    <p class="cmp-note" id="windNote"></p>
   </div>
 </section>
 

@@ -1002,6 +1002,8 @@ export class PlanetCloseup {
   activate() {
     this.targetYaw = 0;
     this.targetPitch = 0;
+    // 进场后量一次"画面上这颗行星在哪"（解析投影和后期链输出会差一截）
+    this._needCalib = true;
   }
 
   look(nx, ny) {
@@ -1033,6 +1035,11 @@ export class PlanetCloseup {
 
     this.stars.position.copy(this.camera.position);
 
+    if (this._needCalib) {
+      this._needCalib = false;
+      this._calibrateHitScreen();
+    }
+
     if (this.film) {
       if (this.film.noPost) this.renderer.render(this.scene, this.camera);
       else this.film.renderExternal(this.scene, this.camera, this.SUN_DIR);
@@ -1055,6 +1062,16 @@ export class PlanetCloseup {
   }
 
   hitTest(px, py) {
+    if (this.hitCenter && this.hitRadius > 8) {
+      const d = Math.hypot(px - this.hitCenter.x, py - this.hitCenter.y);
+      return {
+        hit: d < this.hitRadius * 1.02,
+        cx: this.hitCenter.x,
+        cy: this.hitCenter.y,
+        dist: d,
+        reach: this.hitRadius,
+      };
+    }
     const p = this.projectPlanet();
     const d = Math.hypot(px - p.x, py - p.y);
     return { hit: p.visible && d < p.radiusPx * 1.04, cx: p.x, cy: p.y, dist: d, reach: p.radiusPx };
@@ -1076,11 +1093,78 @@ export class PlanetCloseup {
     };
   }
 
+  /** 用一帧红色掩码量出"画面上这颗行星真实的圆心和半径"（CSS 像素）
+      解析投影和后期链输出实测会差一截，所以以画面为准；调用后必须紧接着正常渲染一帧。 */
+  _calibrateHitScreen() {
+    if (!this.planet || !this.setup) return;
+    const film = this.film;
+    const renderer = film ? film.renderer : this.renderer;
+    const canvas = renderer.domElement;
+    if (!canvas.clientWidth || (typeof document !== 'undefined' && document.hidden)) return;
+    const gl = renderer.getContext();
+
+    const hidden = [];
+    for (const o of this.scene.children) {
+      if (o !== this.holder && o.visible) {
+        o.visible = false;
+        hidden.push(o);
+      }
+    }
+    const oldMat = this.planet.material;
+    this.planet.material = new THREE.MeshBasicMaterial({ color: 0xff0000, toneMapped: false });
+
+    try {
+      if (film && !film.noPost) film.renderExternal(this.scene, this.camera, this.SUN_DIR);
+      else renderer.render(this.scene, this.camera);
+
+      const w = canvas.width;
+      const h = canvas.height;
+      const buf = new Uint8Array(w * h * 4);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+
+      let n = 0;
+      let sx = 0;
+      let sy = 0;
+      let minX = w;
+      let maxX = -1;
+      let minY = h;
+      let maxY = -1;
+      for (let y = 0; y < h; y += 2) {
+        for (let x = 0; x < w; x += 2) {
+          const i = (y * w + x) * 4;
+          if (buf[i] > 240 && buf[i + 1] < 40 && buf[i + 2] < 40) {
+            n++;
+            sx += x;
+            sy += y;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (n > 40) {
+        const dpr = w / (canvas.clientWidth || w);
+        this.hitCenter = { x: sx / n / dpr, y: (h - sy / n) / dpr };
+        this.hitRadius = Math.max(maxX - minX, maxY - minY) / 2 / dpr;
+      }
+    } catch (e) {
+      console.warn('[planetview] 命中圈标定失败，退回解析投影', e);
+    } finally {
+      this.planet.material = oldMat;
+      for (const o of hidden) o.visible = true;
+    }
+  }
+
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+
+    // 尺寸变了，命中圈要重新量
+    this.hitCenter = null;
+    this._needCalib = true;
   }
 }

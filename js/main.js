@@ -91,6 +91,11 @@ const els = {
   cmpStage: $('cmpStage'),
   cmpSaturn: $('cmpSaturn'),
   cmpEarth: $('cmpEarth'),
+  cmpTitle: $('cmpTitle'),
+  cmpNameA: $('cmpNameA'),
+  cmpSizeA: $('cmpSizeA'),
+  cmpSizeB: $('cmpSizeB'),
+  cmpNote: $('cmpNote'),
   density: $('density'),
   densityClose: $('densityClose'),
   dnsTank: $('dnsTank'),
@@ -98,6 +103,7 @@ const els = {
   dnsAbove: $('dnsAbove'),
   dnsBelow: $('dnsBelow'),
   dnsNote: $('dnsNote'),
+  dnsTitle: $('dnsTitle'),
   air: $('air'),
   airClose: $('airClose'),
   airBody: $('airBody'),
@@ -106,6 +112,10 @@ const els = {
   ringClose: $('ringClose'),
   ringBody: $('ringBody'),
   ringNote: $('ringNote'),
+  wind: $('wind'),
+  windClose: $('windClose'),
+  windBody: $('windBody'),
+  windNote: $('windNote'),
   inside: $('inside'),
   insideClose: $('insideClose'),
   insideBody: $('insideBody'),
@@ -311,6 +321,8 @@ let calibrating = false;
 
 let armed = false;
 let armedAt = 0;
+/* 近景层专用：捏合是否真的落在土星本体上（环上 / 空白处捏合不算，不能"解锁"） */
+let armedOnBody = false;
 const ARM_MS = 6000;
 
 const CALIB_KEY = 'saturn-gesture-calib-v3';
@@ -490,13 +502,14 @@ function layoutModal(kind) {
   else if (kind === 'density') layoutDensity();
 }
 
-const MODAL_KINDS = ['size', 'density', 'air', 'ring', 'inside'];
+const MODAL_KINDS = ['size', 'density', 'air', 'ring', 'inside', 'wind'];
 
 function modalEl(kind) {
   if (kind === 'size') return els.compare;
   if (kind === 'density') return els.density;
   if (kind === 'air') return els.air;
   if (kind === 'ring') return els.ring;
+  if (kind === 'wind') return els.wind;
   return els.inside;
 }
 
@@ -508,10 +521,22 @@ function openModal(kind) {
   if (kind === 'air') buildAirPanel(cardPlanet?.surface?.air);
   else if (kind === 'ring') buildRingPanel(cardPlanet?.surface?.ring);
   else if (kind === 'inside') buildInsidePanel(cardPlanet?.below?.inside);
+  else if (kind === 'wind') buildWindPanel(cardPlanet?.surface?.wind);
+  else if (kind === 'size' || kind === 'density') prepareCompare(activePlanet || cardPlanet);
 
   const el = modalEl(kind);
   el.hidden = false;
   el.setAttribute('aria-hidden', 'false');
+
+  // 每个浮层底部补一行关闭提示（不知道能关，就等于关不掉）
+  const inner = el.querySelector('.cmp-inner');
+  if (inner && !inner.querySelector('.cmp-hint')) {
+    const hint = document.createElement('p');
+    hint.className = 'cmp-hint';
+    hint.textContent = '五指聚拢保持 1 秒 · Esc · 点右上角 × 都能关闭';
+    inner.append(hint);
+  }
+
   ensureCompareBalls(); // 首帧可能还没画好，先显示纯色球，好了再换
   // hidden 刚去掉时尺寸还是 0，等两帧再量
   requestAnimationFrame(() => requestAnimationFrame(() => layoutModal(kind)));
@@ -532,6 +557,7 @@ for (const [section, btn] of [
   [els.density, els.densityClose],
   [els.air, els.airClose],
   [els.ring, els.ringClose],
+  [els.wind, els.windClose],
   [els.inside, els.insideClose],
 ]) {
   btn.addEventListener('click', (e) => {
@@ -547,11 +573,18 @@ window.addEventListener('resize', () => {
   if (activeModal) layoutModal(activeModal);
 });
 
-/* ---------------- 大小对比：土星 vs 地球 ----------------
-   两个球按真实直径比绘制（120,536 : 12,756 ≈ 9.45 : 1），
-   所以"地球只有那么一点点"是量出来的，不是画出来的。 */
-const SIZE_KM = { saturn: 120536, earth: 12756 };
-const SIZE_RATIO = SIZE_KM.saturn / SIZE_KM.earth;
+/* ---------------- 大小对比：当前行星 vs 地球 ----------------
+   两个球按真实直径比绘制，"地球只有那么一点点"是量出来的，不是画出来的。
+   八颗行星现在都能点（地球自己不弹，因为比的是它）。 */
+const EARTH_KM = 12756;
+
+function planetDiameterKm(p) {
+  const f =
+    p?.facts?.find((x) => x.compare === 'size') ||
+    p?.facts?.find((x) => x.label === '赤道直径');
+  const v = parseFloat(String(f?.value ?? '').replace(/,/g, ''));
+  return Number.isFinite(v) && v > 0 ? v : EARTH_KM;
+}
 
 function layoutCompare() {
   const stage = els.cmpStage;
@@ -559,16 +592,119 @@ function layoutCompare() {
   const h = stage.clientHeight;
   if (!w || !h) return;
 
-  // 横向：土星 + 间距 + 地球(土星/9.45) 要放得进 stage；纵向别顶出卡片
+  const ratio = planetDiameterKm(activePlanet) / EARTH_KM;
+  // 横向：行星 + 间距 + 地球(行星/ratio) 要放得进 stage；纵向别顶出卡片
   const gap = Math.min(96, Math.max(28, w * 0.06));
-  const byWidth = (w - gap) / (1 + 1 / SIZE_RATIO);
-  const size = Math.max(80, Math.min(byWidth, h * 0.96));
+  const size = Math.max(60, Math.min((w - gap) / (1 + 1 / ratio), h * 0.96));
 
   els.cmpSaturn.style.width = `${size}px`;
   els.cmpSaturn.style.height = `${size}px`;
-  const earth = Math.max(5, size / SIZE_RATIO);
+  const earth = Math.max(5, size / ratio);
   els.cmpEarth.style.width = `${earth}px`;
   els.cmpEarth.style.height = `${earth}px`;
+}
+
+/** 打开大小/密度浮层前，把标题、数值、说明、球的贴图都换成"当前行星" */
+function prepareCompare(planet) {
+  const p = planet || activePlanet;
+  if (!p) return;
+  const km = planetDiameterKm(p);
+  const ratio = km / EARTH_KM;
+
+  if (els.cmpTitle) els.cmpTitle.textContent = `${p.name}有多大`;
+  if (els.cmpNameA) els.cmpNameA.textContent = p.name;
+  if (els.cmpSizeA) els.cmpSizeA.textContent = `${km.toLocaleString('en-US')} km`;
+  if (els.cmpSizeB) els.cmpSizeB.textContent = `${EARTH_KM.toLocaleString('en-US')} km`;
+  if (els.cmpNote) {
+    const r = ratio >= 1 ? ratio : 1 / ratio;
+    const r2 = (r * r).toFixed(0);
+    els.cmpNote.innerHTML =
+      ratio >= 1
+        ? `${p.name}赤道直径是地球的 <b>${r.toFixed(2)} 倍</b>：并排能放下 <b>${r.toFixed(1)} 个</b>地球，表面积能铺下 <b>${r2} 个</b>。两个球按同一比例画，没有夸张。`
+        : `地球赤道直径是${p.name}的 <b>${r.toFixed(2)} 倍</b>：一个地球的直径上能排下 <b>${r.toFixed(1)} 个</b>${p.name}，表面积是它的 <b>${r2} 倍</b>。两个球按同一比例画，没有夸张。`;
+  }
+  if (els.dnsTitle) els.dnsTitle.textContent = `${p.name}${planetDensity(p) < WATER_RHO ? '能浮在水上' : '会沉底'}`;
+
+  if (typeof ensureCompareBalls === 'function') ensureCompareBalls();
+  applyPlanetBall(p);
+}
+
+const BALL_COLOR = {
+  mercury: '#8f8b84',
+  venus: '#e6d3ac',
+  earth: '#2f6fc4',
+  mars: '#c1613a',
+  jupiter: '#d9b489',
+  saturn: '#e8cf9c',
+  uranus: '#a9dede',
+  neptune: '#5b7fd6',
+};
+
+function makeColorTexture(hex) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  const n = parseInt(hex.slice(1), 16);
+  const r0 = (n >> 16) & 255;
+  const g0 = (n >> 8) & 255;
+  const b0 = n & 255;
+  for (let y = 0; y < 256; y++) {
+    const band = 1 + Math.sin(y * 0.055) * 0.05 + Math.sin(y * 0.019 + 1.7) * 0.035;
+    ctx.fillStyle = `rgb(${Math.round(r0 * band)},${Math.round(g0 * band)},${Math.round(b0 * band)})`;
+    ctx.fillRect(0, y, 512, 1);
+  }
+  // 一点斑驳，避免纯色球看起来像塑料
+  for (let i = 0; i < 260; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 256;
+    const a = 0.03 + Math.random() * 0.05;
+    ctx.fillStyle = Math.random() < 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 4 + Math.random() * 14, 1 + Math.random() * 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return c;
+}
+
+const planetBallCache = new Map();
+
+async function planetBallUrl(p) {
+  const id = p?.id;
+  if (!id) return null;
+  if (planetBallCache.has(id)) return planetBallCache.get(id);
+  let cv;
+  if (id === 'saturn') cv = makeSaturnSurfaceCanvas();
+  else if (id === 'earth') cv = await loadEarthAlbedoCanvas();
+  else cv = makeColorTexture(BALL_COLOR[id] || '#9a948a');
+
+  const ball = paintPlanetBall(cv, {
+    tilt: -0.35,
+    ambient: 0.14,
+    rim: id === 'earth' ? [0.2, 0.42, 0.88] : null,
+    rimPower: 4.5,
+    spin: 0.3,
+  });
+  const url = ball.toDataURL('image/png');
+  planetBallCache.set(id, url);
+  return url;
+}
+
+let ballJob2 = null;
+function applyPlanetBall(p) {
+  if (!p || !els.cmpSaturn) return;
+  const run = async () => {
+    try {
+      const url = await planetBallUrl(p);
+      if (!url) return;
+      applyBall(els.cmpSaturn, url);
+      applyBall(els.dnsBall, url); // 密度水池里浮的就是这颗行星
+    } catch (err) {
+      console.warn('[compare] 行星贴图生成失败，退回纯色球', err);
+    }
+  };
+  ballJob2 = run();
+  return ballJob2;
 }
 
 /* ---------------- 密度实验：土星放进水池 ----------------
@@ -594,8 +730,10 @@ function submergedDiameterRatio(f) {
 /** 从资料卡的数据里拿密度（目前只有土星标了 compare:'density'） */
 function planetDensity(planet) {
   const f = planet?.facts?.find((x) => x.compare === 'density');
-  const v = parseFloat(String(f?.value ?? '').replace(/,/g, ''));
-  return Number.isFinite(v) ? v : WATER_RHO;
+  let v = parseFloat(String(f?.value ?? '').replace(/,/g, ''));
+  // 资料卡里有的写 g/cm³（土星），有的写 kg/m³（其余七颗），统一成 g/cm³
+  if (/kg/i.test(f?.unit ?? '')) v /= 1000;
+  return Number.isFinite(v) && v > 0 ? v : WATER_RHO;
 }
 
 function layoutDensity() {
@@ -624,14 +762,17 @@ function layoutDensity() {
 
   const above = Math.round((1 - ratio) * 100);
   els.dnsAbove.hidden = sinks;
-  els.dnsAbove.textContent = `露出 ${above}%`;
+  els.dnsAbove.textContent = sinks ? '' : `露出 ${above}%`;
   els.dnsBelow.textContent = sinks ? '沉底' : `浸入 ${Math.round(ratio * 100)}%`;
 
+  const pName = activePlanet?.name ?? '它';
+  const isEarth = activePlanet?.id === 'earth';
   els.dnsNote.innerHTML = sinks
-    ? `密度 <b>${rho.toFixed(2)} g/cm³</b>，比水重，放进去会沉底。`
+    ? `平均密度 <b>${rho.toFixed(2)} g/cm³</b>，比水重——放进去会沉底。` +
+      (isEarth ? `（地球是太阳系密度最大的行星，岩石包着铁核。）` : `（换成地球 5.51 也一样沉。）`)
     : `平均密度 <b>${rho.toFixed(3)} g/cm³</b>，只有水的 <b>${ratio.toFixed(2)} 倍</b>——` +
       `放进足够大的水池，它会浮着，约 <b>${above}%</b> 的体积露在水面外。` +
-      `换成地球（5.51）就会直接沉底。`;
+      (activePlanet?.id === 'saturn' ? `太阳系里只有${pName}能浮在水上。` : '');
 }
 
 /* ---------------- 大气成分对比：土星 / 地球 ----------------
@@ -693,6 +834,72 @@ function buildAirPanel(data) {
   if (!data) return;
   els.airNote.textContent = data.note || '';
   els.airBody.replaceChildren(airSide(data.saturn), airSide(data.earth));
+}
+
+/* ---------------- 风速：三条同比例横条 ----------------
+   400 m/s 单看没有参照；和音速 343、地球最强台风 62 放在同一把尺上，
+   "比声音还快"才是量出来的。倍数在这里算，不在数据里写死。 */
+function buildWindPanel(d) {
+  if (!d) return;
+
+  const max = Math.max(d.saturnMs, d.soundMs, d.typhoonMs);
+  const rows = [
+    { key: 'saturn', lab: '土星云顶', ms: d.saturnMs },
+    { key: 'sound', lab: '音速（海平面）', ms: d.soundMs },
+    { key: 'calm', lab: '地球最强台风', ms: d.typhoonMs },
+  ];
+
+  const list = document.createElement('div');
+  list.className = 'wind-rows';
+
+  for (const r of rows) {
+    const row = document.createElement('div');
+    row.className = `wind-row ${r.key}`;
+
+    const lab = document.createElement('span');
+    lab.className = 'wind-lab';
+    lab.textContent = r.lab;
+
+    const track = document.createElement('span');
+    track.className = 'wind-track';
+    const bar = document.createElement('span');
+    bar.className = 'wind-bar';
+    // 同一条尺：最长的（400）占满，其余按比例；0.6% 兜底，细的也看得见
+    bar.style.width = `${Math.max(0.6, (r.ms / max) * 100).toFixed(2)}%`;
+    track.append(bar);
+
+    const val = document.createElement('span');
+    val.className = 'wind-val';
+    val.textContent = `${r.ms} m/s`;
+
+    row.append(lab, track, val);
+
+    if (r.key === 'saturn') {
+      const tag = document.createElement('span');
+      tag.className = 'wind-tag';
+      tag.textContent = '超过音速';
+      row.append(tag);
+    }
+
+    list.append(row);
+  }
+
+  const mult = (d.saturnMs / d.soundMs).toFixed(2);
+  const vs = (d.saturnMs / d.typhoonMs).toFixed(1);
+  const punch = document.createElement('p');
+  punch.className = 'wind-punch';
+  const b1 = document.createElement('b');
+  b1.textContent = `${mult}×`;
+  const b2 = document.createElement('b');
+  b2.textContent = `${vs}×`;
+  punch.append(document.createTextNode('土星云顶的风是音速的 '));
+  punch.append(b1);
+  punch.append(document.createTextNode('，是地球最强台风的 '));
+  punch.append(b2);
+  punch.append(document.createTextNode('。'));
+
+  els.windBody.replaceChildren(list, punch);
+  els.windNote.textContent = d.note || '';
 }
 
 /* ---------------- 土星环：宽度 vs 厚度 ----------------
@@ -816,18 +1023,7 @@ function applyBall(el, url) {
 function ensureCompareBalls() {
   if (ballJob) return ballJob;
   ballJob = (async () => {
-    try {
-      const saturn = paintPlanetBall(makeSaturnSurfaceCanvas(), {
-        tilt: -0.5, // 和太空场景里那点轴倾角同一个方向
-        ambient: 0.26,
-        spin: 0.4,
-      });
-      const url = saturn.toDataURL('image/png');
-      applyBall(els.cmpSaturn, url);
-      applyBall(els.dnsBall, url); // 密度水池里浮的也是同一颗土星
-    } catch (err) {
-      console.warn('[compare] 土星贴图生成失败，退回纯色球', err);
-    }
+    // 左边那颗由 prepareCompare() 按当前行星生成；这里只保证地球那张图就位
     try {
       const earthCv = await loadEarthAlbedoCanvas();
       const earth = paintPlanetBall(earthCv, {
@@ -922,6 +1118,7 @@ function applyView(next) {
   quality.grace(1.2);
   viewMode = next;
   moonSel = null;
+  armedOnBody = false;
   if (next !== 'space' && next !== 'closeup') armed = false; // 进下一层要重新捏合解锁
   document.body.classList.toggle('surface', next !== 'space');
   document.body.classList.toggle('closeup', next === 'closeup' || next === 'planet');
@@ -1242,12 +1439,20 @@ function doBack() {
 }
 
 function gestureAction(pose) {
-  // 知识点浮层是模态的：再捏一次关掉，其他手势一律不生效
+  // 知识点浮层是模态的：只认「五指聚拢」关闭，其他手势一律不生效。
+  // 不用捏合：捏合就是打开浮层的那一下，手松开再捏很容易被判成"又点一次"，浮层刚开就关。
   if (activeModal) {
-    if (pose === 'pinch') {
+    if (pose === 'fist') {
       closeModal();
       cmdLockUntil = performance.now() + 500;
     }
+    return;
+  }
+
+  // 卫星资料卡不是模态，但手势模式下没有指针、那个 × 点不到：也用五指聚拢关
+  if (!els.dossier.hidden && pose === 'fist') {
+    closeDossier();
+    cmdLockUntil = performance.now() + 500;
     return;
   }
 
@@ -1400,25 +1605,20 @@ function gestureAction(pose) {
         return;
       }
       if (onPlanet) {
+        // 落在星球上 = 选中（不直接进去，必须再张开手掌）
         moonSel = null;
-        if (doOpen()) {
-          cmdLockUntil = now + 700;
-          armed = false;
-          toast('进入' + (activePlanet?.name ?? '行星') + ' · ' + nextName, 1400);
-        } else {
-          toast('已经是最后一层了', 1400);
-        }
+        armed = true;
+        armedOnBody = true;
+        armedAt = now;
+        cmdLockUntil = now + 450;
+        toast('已选中' + (activePlanet?.name ?? '行星') + '：张开手掌进入' + nextName, 2200);
         return;
       }
-      armed = true;
-      armedAt = now;
-      cmdLockUntil = now + 400;
-      toast(
-        hasNext
-          ? '已解锁：张开手掌 = 进入' + nextName + '，聚拢保持 = 退回太阳系'
-          : '已解锁：五指聚拢保持 = 退回太阳系',
-        2200
-      );
+      // 空白处 / 环上：既不选中也不解锁
+      armed = false;
+      armedOnBody = false;
+      cmdLockUntil = now + 350;
+      toast('准星要压在' + (activePlanet?.name ?? '行星') + '本体上再捏合（空白不算）', 2000);
       return;
     }
 
@@ -1427,11 +1627,18 @@ function gestureAction(pose) {
         const m = moonSel;
         moonSel = null;
         armed = false;
+        armedOnBody = false;
         cmdLockUntil = now + 600;
         openMoon(m);
         return;
       }
+      if (!armedOnBody) {
+        armed = false;
+        toast('先把手放在' + (activePlanet?.name ?? '行星') + '本体上捏合，再张开', 1800);
+        return;
+      }
       armed = false;
+      armedOnBody = false;
       cmdLockUntil = now + 700;
       if (hasNext && doOpen()) {
         toast('进入' + (activePlanet?.name ?? '行星') + ' · ' + nextName, 1400);
@@ -1458,21 +1665,38 @@ function gestureAction(pose) {
     if (m) {
       moonSel = m;
       armed = true;
+      armedOnBody = false;
       armedAt = performance.now();
       cmdLockUntil = performance.now() + 400;
       toast('已选中 ' + m.name + '：张开手掌进入', 2200);
       return;
     }
     if (surface.hitTest(px, py).hit) {
+      // 落在本体上 = 选中（不直接进去，必须再张开手掌；手从画面里划过不会穿层）
       moonSel = null;
-      doOpen();
-      cmdLockUntil = performance.now() + 700;
+      armed = true;
+      armedOnBody = true;
+      armedAt = performance.now();
+      cmdLockUntil = performance.now() + 450;
+      toast('已选中土星：张开手掌进入下一层', 2200);
       return;
     }
+    // 环上 / 空白处：既不选中也不解锁
+    armed = false;
+    armedOnBody = false;
+    cmdLockUntil = performance.now() + 350;
+    toast('准星要压在土星本体上再捏合（环上不算）', 2000);
+    return;
   }
 
-  // 近景：张开手掌 → 没有选中卫星时就往下钻（和行星近景保持一致）
+  // 近景：张开手掌 → 只有"刚在本体上捏合过"才往下钻
   if (viewMode === 'closeup' && pose === 'open' && armed && !moonSel) {
+    if (!armedOnBody) {
+      armed = false;
+      toast('先把手放在土星本体上捏合，再张开', 1800);
+      return;
+    }
+    armedOnBody = false;
     armed = false;
     cmdLockUntil = performance.now() + 700;
     if (!doOpen()) toast('已经是最后一层了', 1400);
@@ -1555,7 +1779,7 @@ window.addEventListener('pointerdown', (e) => {
   // 资料卡上的点击不触发层级跳转
   if (e.target.closest('#dossier')) return;
   // 知识点浮层是模态的：点在它上面（背板）只负责关闭，别同时退回上一层
-  if (e.target.closest('#compare, #density, #air, #ring, #inside')) return;
+  if (e.target.closest('#compare, #density, #air, #ring, #inside, #wind')) return;
   if (e.target.closest('.sky-moon')) return;
 
   // 土卫六地表 / 水星近景：任意点击 = 返回
@@ -2018,18 +2242,22 @@ function tick(now) {
   els.reticle.classList.toggle('hot', overPlanet || overCloseupTarget);
   els.reticle.classList.toggle('armed', armed && mode === 'hand');
 
-  // 握拳退回要按住，这里给进度反馈，避免"按了不知道有没有用"
+  // 握拳退回要按住；浮层打开时也靠它关闭，所以这两种状态都要给进度反馈
   const holdP =
-    mode === 'hand' && armed && tracker.candidate === 'fist' ? tracker.candidateProgress : 0;
+    mode === 'hand' && (armed || activeModal) && tracker.candidate === 'fist'
+      ? tracker.candidateProgress
+      : 0;
   els.reticle.classList.toggle('holding', holdP > 0.03);
   els.retTag.textContent =
     holdP > 0.03
       ? `保持 ${Math.round(holdP * 100)}%`
-      : armed && mode === 'hand'
-        ? '已解锁'
-        : overPlanet
-          ? '捏合选中'
-          : '';
+      : activeModal && mode === 'hand'
+        ? '五指聚拢关闭'
+        : armed && mode === 'hand'
+          ? '已解锁'
+          : overPlanet
+            ? '捏合选中'
+            : '';
 
   // 标题
   /* 标题：按"当前视图在层链里的位置"取名，不再写死土星 */
@@ -2102,7 +2330,11 @@ function tick(now) {
       setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 返回' : '先捏合一下 → 解锁返回');
     else if (lv === 1) {
       const nextName = LAYER_LABEL[viewChain(activePlanet?.id)[2]] ?? '下一层';
-      setHint(armed ? '张开 / 点星球 = 进入' + nextName + '　｜　聚拢保持 = 退回' : '准星压在星球上捏合 = 进入' + nextName);
+      setHint(
+        armed
+          ? '张开手掌 = 进入' + nextName + '　｜　五指聚拢保持 = 退回'
+          : '捏合土星本体 = 选中　｜　张开手掌 = 进入' + nextName
+      );
     }
     else if (lv < hMax) {
       const nn = LAYER_LABEL[viewChain(activePlanet?.id)[lv + 1]] ?? '下一层';

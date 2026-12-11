@@ -24,6 +24,7 @@ export const PLANETS = {
         value: '4,879',
         unit: 'km',
         note: '太阳系最小的行星，比土卫六还小一圈（5,150 km）',
+        compare: 'size',
       },
       {
         label: '公转周期',
@@ -49,9 +50,22 @@ export const PLANETS = {
         unit: 'W/m²',
         note: '是地球的 6.7 倍：看太阳比地球上大 2.6 倍、亮 6.7 倍',
       },
+      {
+        label: '平均密度',
+        value: '5,427',
+        unit: 'kg/m³',
+        note: '太阳系密度第二高，仅次于地球——因为它有一个占体积一半以上的铁核',
+        compare: 'density',
+      },
+      {
+        label: '表面重力',
+        value: '3.70',
+        unit: 'm/s²',
+        note: '只有地球的 38%：60 公斤的人站上去约 23 公斤',
+      },
     ],
     source: 'NASA NSSDCA',
-    sourceDate: '2024-01',
+    sourceDate: '2024-10',
   },
 
   venus: {
@@ -68,6 +82,7 @@ export const PLANETS = {
         value: '12,104',
         unit: 'km',
         note: '只比地球小 660 km，却被 92 个大气压压着',
+        compare: 'size',
       },
       {
         label: '自转周期',
@@ -93,11 +108,24 @@ export const PLANETS = {
         unit: '颗',
         note: '和水星一样没有卫星，太阳系里只有这两颗',
       },
+      {
+        label: '平均密度',
+        value: '5,243',
+        unit: 'kg/m³',
+        note: '和地球几乎一样密，说明内部同样是岩石包着铁核',
+        compare: 'density',
+      },
+      {
+        label: '表面重力',
+        value: '8.87',
+        unit: 'm/s²',
+        note: '接近地球的 90%，但 92 个大气压才是真正要命的',
+      },
     ],
     // 金星没有卫星（太阳系里只有水星和金星如此）
     moons: [],
     source: 'NASA NSSDCA',
-    sourceDate: '2026-11',
+    sourceDate: '2024-10',
   },
 
   earth: {
@@ -139,6 +167,19 @@ export const PLANETS = {
         unit: '颗',
         note: '月球直径 3,475 km，是相对母星最大的卫星',
       },
+      {
+        label: '平均密度',
+        value: '5,514',
+        unit: 'kg/m³',
+        note: '太阳系密度最大的行星：岩石地幔包着铁核',
+        compare: 'density',
+      },
+      {
+        label: '表面重力',
+        value: '9.81',
+        unit: 'm/s²',
+        note: '1 g 的定义就来自这里；跳起来能离地多久全靠它',
+      },
     ],
     moons: [
       {
@@ -166,7 +207,7 @@ export const PLANETS = {
       },
     ],
     source: 'NASA NSSDCA',
-    sourceDate: '2026-11',
+    sourceDate: '2024-10',
   },
 
   mars: {
@@ -183,6 +224,7 @@ export const PLANETS = {
         value: '6,792',
         unit: 'km',
         note: '差不多是地球的一半',
+        compare: 'size',
       },
       {
         label: '自转周期',
@@ -207,6 +249,19 @@ export const PLANETS = {
         value: '2',
         unit: '颗',
         note: '火卫一、火卫二，都是被捕获的小天体',
+      },
+      {
+        label: '平均密度',
+        value: '3,933',
+        unit: 'kg/m³',
+        note: '比地球轻三成，铁核也更小',
+        compare: 'density',
+      },
+      {
+        label: '表面重力',
+        value: '3.71',
+        unit: 'm/s²',
+        note: '地球的 38%——火星车能跳很高，就是这个原因',
       },
     ],
     moons: [
@@ -242,7 +297,7 @@ export const PLANETS = {
       },
     ],
     source: 'NASA NSSDCA',
-    sourceDate: '2026-11',
+    sourceDate: '2024-10',
   },
 
   jupiter: {
@@ -259,6 +314,7 @@ export const PLANETS = {
         value: '142,984',
         unit: 'km',
         note: '能装下 1,300 多个地球',
+        compare: 'size',
       },
       {
         label: '自转周期',
@@ -283,6 +339,19 @@ export const PLANETS = {
         value: '95',
         unit: '颗',
         note: '四颗伽利略卫星 1610 年就被伽利略看到了',
+      },
+      {
+        label: '平均密度',
+        value: '1,326',
+        unit: 'kg/m³',
+        note: '只比水重 0.3 倍：它是流体，没有可以站立的硬表面',
+        compare: 'density',
+      },
+      {
+        label: '表面重力',
+        value: '25.92',
+        unit: 'm/s²',
+        note: '赤道 23.1、极区 27.0；60 公斤的人到那里约 155 公斤',
       },
     ],
     moons: [
@@ -363,7 +432,7 @@ export const PLANETS = {
       },
     ],
     source: 'NASA NSSDCA',
-    sourceDate: '2026-11',
+    sourceDate: '2024-10',
   },
 
   uranus: {
@@ -380,6 +449,7 @@ export const PLANETS = {
         value: '51,118',
         unit: 'km',
         note: '四颗巨行星里最小的一颗',
+        compare: 'size',
       },
       {
         label: '自转轴倾角',
@@ -404,6 +474,19 @@ export const PLANETS = {
         value: '28',
         unit: '颗',
         note: '名字都取自莎士比亚和蒲柏的作品',
+      },
+      {
+        label: '平均密度',
+        value: '1,270',
+        unit: 'kg/m³',
+        note: '冰巨星：水、氨、甲烷的“冰”占了大半质量',
+        compare: 'density',
+      },
+      {
+        label: '表面重力',
+        value: '8.87',
+        unit: 'm/s²',
+        note: '和金星几乎一样；但它整颗星是“躺着”转的',
       },
     ],
     moons: [
@@ -466,7 +549,7 @@ export const PLANETS = {
       },
     ],
     source: 'NASA NSSDCA',
-    sourceDate: '2026-11',
+    sourceDate: '2024-10',
   },
 
   neptune: {
@@ -483,6 +566,7 @@ export const PLANETS = {
         value: '49,528',
         unit: 'km',
         note: '比天王星略小，质量却重 18%',
+        compare: 'size',
       },
       {
         label: '公转周期',
@@ -507,6 +591,19 @@ export const PLANETS = {
         value: '16',
         unit: '颗',
         note: '海卫一是逆行卫星，多半是捕获来的柯伊伯带天体',
+      },
+      {
+        label: '平均密度',
+        value: '1,638',
+        unit: 'kg/m³',
+        note: '比天王星更密，所以同样大小下更重',
+        compare: 'density',
+      },
+      {
+        label: '表面重力',
+        value: '11.27',
+        unit: 'm/s²',
+        note: '地球的 1.15 倍，是巨行星里表面重力最接近地球的',
       },
     ],
     moons: [
@@ -562,7 +659,7 @@ export const PLANETS = {
       },
     ],
     source: 'NASA NSSDCA',
-    sourceDate: '2026-11',
+    sourceDate: '2024-10',
   },
 
   saturn: {
@@ -606,6 +703,18 @@ export const PLANETS = {
         unit: '颗',
         note: '2025 年 3 月一次补了 128 颗，太阳系里最多',
       },
+      {
+        label: '表面重力',
+        value: '10.44',
+        unit: 'm/s²',
+        note: '只比地球大 6%——质量虽是地球 95 倍，体积大得更多',
+      },
+      {
+        label: '自转周期',
+        value: '10.7',
+        unit: '小时',
+        note: '自转最快的行星之一：一天只有 10 小时 39 分',
+      },
     ],
     source: 'NASA NSSDCA',
     sourceDate: '2025-03',
@@ -618,7 +727,7 @@ export const PLANETS = {
       lead: '土星没有固体地面。你悬在云层顶端，脚下是氨冰晶组成的云海。',
       marks: [
         { anchor: 'ring', label: '光环', value: '水冰碎块 · 厚 5–30 米', compare: 'ring' },
-        { anchor: 'wind', label: '风速', value: '最高 400 m/s' },
+        { anchor: 'wind', label: '风速', value: '最高 400 m/s', compare: 'wind' },
         { anchor: 'temp', label: '云顶温度', value: '−139 °C（1 巴）' },
         { anchor: 'air', label: '大气', value: '96.3% 氢 · 3.25% 氦', compare: 'air' },
       ],
@@ -661,6 +770,17 @@ export const PLANETS = {
             { label: '二氧化碳 CO₂', pct: 0.04, color: '#e8a08a' },
           ],
         },
+      },
+
+      /* 点「风速」后的对比：三条同比例横条。
+         400 这个数单看没感觉；和音速 343、地球最强台风 62 放在同一把尺上，
+         "比声音还快"才是量出来的（倍数在 main.js 里算）。 */
+      wind: {
+        note: '土星云顶最高风速 400 m/s，是音速的 1.17 倍；' +
+          '地球最强的台风中心风速约 62 m/s，连它的六分之一都不到。',
+        saturnMs: 400,
+        soundMs: 343,
+        typhoonMs: 62,
       },
     },
 

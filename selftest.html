@@ -158,11 +158,23 @@ try {
   assert('15 土星资料存在', !!saturn, 'getPlanet("saturn") 返回空');
 
   const nFacts = saturn ? saturn.facts.length : -1;
-  assert('16 知识卡是 3–5 条', nFacts >= 3 && nFacts <= 5, `得到 ${nFacts} 条`);
+  assert('16 知识卡是 3–8 条', nFacts >= 3 && nFacts <= 8, `得到 ${nFacts} 条`);
 
+  /* 八颗行星每颗 3–8 条、字段齐全（以前只查土星，别的行星少了或空了也不会报） */
   const factsOk =
     !!saturn && saturn.facts.every((f) => f.label && f.value && f.note);
   assert('17 每条知识都有标题 / 数值 / 说明', factsOk, '有字段是空的');
+
+  const allPlanetFacts = PLANET_LIST.map((p) => {
+    const n = (p.facts || []).length;
+    const ok = n >= 3 && n <= 8 && (p.facts || []).every((f) => f.label && f.value && f.note);
+    return ok ? null : `${p.id}: ${n} 条`;
+  }).filter(Boolean);
+  assert(
+    '17b 八颗行星的知识卡都是 3–8 条且字段齐全',
+    allPlanetFacts.length === 0,
+    allPlanetFacts.join(' / ')
+  );
 
   const orders = PLANET_LIST.map((p) => p.order);
   const ordersOk =
@@ -212,7 +224,7 @@ try {
   assert('26 水星资料存在', !!mercury, 'getPlanet("mercury") 返回空');
 
   const mFacts = mercury?.facts ?? [];
-  assert('27 水星知识卡是 3–5 条', mFacts.length >= 3 && mFacts.length <= 5, `得到 ${mFacts.length} 条`);
+  assert('27 水星知识卡是 3–8 条', mFacts.length >= 3 && mFacts.length <= 8, `得到 ${mFacts.length} 条`);
   assert(
     '28 水星每条知识字段齐全',
     mFacts.length > 0 && mFacts.every((f) => f.label && f.value && f.note),
@@ -266,7 +278,7 @@ try {
     const ok =
       !!pl &&
       facts.length >= 3 &&
-      facts.length <= 5 &&
+      facts.length <= 8 &&
       facts.every((f) => f.label && f.value && f.note) &&
       must.every((m) => joined.includes(m));
     if (ok) cardOk++;

@@ -829,9 +829,10 @@ body.ground #vignette { background: none; }
   .air-grid { grid-template-columns: 1fr; }
 }
 
-/* ---------- 土星环：宽度 vs 厚度 ---------- */
+/* ---------- 土星环：宽度 vs 厚度 / 风速：三条同比例横条 ---------- */
 .ring,
-.inside {
+.inside,
+.wind {
   position: fixed;
   inset: 0;
   z-index: 65;
@@ -844,7 +845,8 @@ body.ground #vignette { background: none; }
   animation: cmp-in 0.3s ease both;
 }
 .ring[hidden],
-.inside[hidden] { display: none; }
+.inside[hidden],
+.wind[hidden] { display: none; }
 
 .ring-body {
   flex: 1;
@@ -1462,3 +1464,77 @@ button:disabled { opacity: .45; pointer-events: none; }
 }
 .cam-status.warn { color: #f0a8a8; }
 .cam-tag.live { color: #8fe6c0; border: 1px solid rgba(143, 230, 192, 0.35); }
+
+/* ---------- 风速：三条同比例横条 ----------
+   400 m/s 单看没有参照；和音速 343、地球最强台风 62 放在同一把尺上，
+   "比声音还快"才是量出来的。条宽由 JS 按 max(=400) 换算，不写死百分比。 */
+.wind-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(14px, 2.6vh, 26px);
+}
+.wind-rows { display: flex; flex-direction: column; gap: clamp(12px, 2.4vh, 22px); }
+.wind-row { display: flex; align-items: center; gap: clamp(10px, 1.6vw, 20px); }
+.wind-lab {
+  flex: 0 0 9.5em;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: rgba(232, 237, 247, 0.62);
+}
+.wind-track {
+  position: relative;
+  flex: 1;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(160, 190, 235, 0.08);
+  overflow: hidden;
+}
+.wind-bar {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(240, 201, 135, 0.5), var(--gold));
+}
+.wind-val {
+  flex: 0 0 5.8em;
+  text-align: right;
+  font-size: clamp(15px, 1.5vw, 19px);
+  color: #f0e8d6;
+  font-variant-numeric: tabular-nums;
+}
+.wind-row.sound .wind-lab { color: rgba(232, 237, 247, 0.48); }
+.wind-row.sound .wind-bar { background: linear-gradient(90deg, rgba(200, 214, 240, 0.22), rgba(200, 214, 240, 0.5)); }
+.wind-row.sound .wind-val { color: rgba(232, 237, 247, 0.68); }
+.wind-row.calm .wind-lab { color: rgba(232, 237, 247, 0.4); }
+.wind-row.calm .wind-bar { background: linear-gradient(90deg, rgba(127, 179, 232, 0.3), rgba(127, 179, 232, 0.6)); }
+.wind-row.calm .wind-val { color: rgba(232, 237, 247, 0.58); }
+.wind-tag {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid rgba(240, 201, 135, 0.4);
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.wind-punch {
+  margin: 0;
+  font-size: clamp(15px, 1.7vw, 19px);
+  line-height: 1.5;
+  color: #ece5d4;
+  letter-spacing: 0.03em;
+}
+.wind-punch b { color: var(--gold); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 浮层底部提示：不知道能关，就等于关不掉 */
+.cmp-hint {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: rgba(232, 237, 247, 0.32);
+  text-align: right;
+}
