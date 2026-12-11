@@ -1062,14 +1062,17 @@ export class PlanetCloseup {
   }
 
   hitTest(px, py) {
-    if (this.hitCenter && this.hitRadius > 8) {
-      const d = Math.hypot(px - this.hitCenter.x, py - this.hitCenter.y);
+    // 轮廓按椭圆判定（rx / ry 各自量），准星压在星球本体上才算命中
+    if (this.hitCenter && this.hitRx > 4 && this.hitRy > 4) {
+      const dx = (px - this.hitCenter.x) / this.hitRx;
+      const dy = (py - this.hitCenter.y) / this.hitRy;
+      const d = Math.hypot(dx, dy);
       return {
-        hit: d < this.hitRadius * 1.02,
+        hit: d <= 1,
         cx: this.hitCenter.x,
         cy: this.hitCenter.y,
-        dist: d,
-        reach: this.hitRadius,
+        dist: d * Math.min(this.hitRx, this.hitRy),
+        reach: Math.min(this.hitRx, this.hitRy),
       };
     }
     const p = this.projectPlanet();
@@ -1145,8 +1148,13 @@ export class PlanetCloseup {
       }
       if (n > 40) {
         const dpr = w / (canvas.clientWidth || w);
-        this.hitCenter = { x: sx / n / dpr, y: (h - sy / n) / dpr };
-        this.hitRadius = Math.max(maxX - minX, maxY - minY) / 2 / dpr;
+        this.hitCenter = {
+          x: (minX + maxX) / 2 / dpr,
+          y: (h - (minY + maxY) / 2) / dpr,
+        };
+        this.hitRx = Math.max(4, (maxX - minX) / 2 / dpr);
+        this.hitRy = Math.max(4, (maxY - minY) / 2 / dpr);
+        this.hitRadius = Math.max(this.hitRx, this.hitRy);
       }
     } catch (e) {
       console.warn('[planetview] 命中圈标定失败，退回解析投影', e);
