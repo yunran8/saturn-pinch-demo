@@ -83,8 +83,8 @@ const DECK_FRAG = /* glsl */ `
 
     /* 云带颜色：三段色插值，但边缘要"硬"一点 ——
        真实木星的带边界是明显的，软过渡会变成一片沙漠色。 */
-    vec3 col = mix(uCa, uCb, smoothstep(0.35, 0.6, b));
-    col = mix(col, uCc, smoothstep(0.62, 0.86, b));
+    vec3 col = mix(uCa, uCb, smoothstep(0.30, 0.58, b));
+    col = mix(col, uCc, smoothstep(0.60, 0.88, b));
     // 带边界再加一道暗线（云带之间的下沉区）
     float edge = 1.0 - smoothstep(0.0, 0.06, abs(b - 0.5));
     col *= 1.0 - 0.18 * edge;

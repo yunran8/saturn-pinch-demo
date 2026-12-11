@@ -225,6 +225,24 @@ const GROUND_FRAG = /* glsl */ `
     float g1 = texture2D(uDetailAlb, p / uDetailTile).r;
     float g2 = texture2D(uDetailAlb, p / (uDetailTile * 4.3) + vec2(0.29, 0.58)).r;
     float grain = mix(g1, g2, 0.45);
+    /* 冰原 / 硫磺平原的"大特征"：
+       木卫二靠褐色冰裂纹识别，木卫一靠暗色火山斑识别。
+       这两个掩膜必须进位色，只做法线是看不出来的。 */
+    float feature = 0.0;
+    if (uType > 1.5 && uType < 2.5) {
+      // 冰：细长的线状裂纹
+      float vein = fbm2(p * 0.055 + 13.0);
+      feature = 1.0 - smoothstep(0.0, 0.030, abs(vein - 0.5));
+      feature *= smoothstep(0.42, 0.52, fbm2(p * 0.012 + 4.0));
+    } else if (uType > 2.5 && uType < 3.5) {
+      // 硫磺：成片的暗色火山口 / 喷发沉积（两级尺度，几十米为主）
+      float sp = fbm2(p * 0.018 + 21.0) * 0.62 + fbm2(p * 0.055 + 5.0) * 0.38;
+      feature = smoothstep(0.540, 0.605, sp);
+    }
+    if (feature > 0.001) {
+      base = mix(base, uCc, feature * 0.92);
+    }
+
     vec3 col = base * (0.30 + 1.45 * grain);
 
     // 水面：深蓝、压掉颗粒、加一层细波高光
