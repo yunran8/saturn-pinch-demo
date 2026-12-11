@@ -296,6 +296,20 @@ export const PLANETS = {
         ],
       },
     ],
+    /* 火星地表（第 3 级）的 4 条标注。锚点是 js/ground.js 里摆好的四个位置：
+       sky 天顶 / haze 左地平线 / ground 近处地面 / far 远处地标。
+       数据：NASA NSSDCA 火星事实表 + Mars Fact Sheet（大气、气压、温度）。 */
+    ground: {
+      title: '火星 · 地表',
+      en: 'MARTIAN SURFACE',
+      lead: '脚下是含氧化铁的沙尘，天是黄褐色的——不是滤镜，是尘埃在散射阳光。',
+      marks: [
+        { anchor: 'sky', label: '天空', value: '黄褐色 · 日落偏蓝' },
+        { anchor: 'haze', label: '大气', value: '95.3% 二氧化碳 · 6 毫巴' },
+        { anchor: 'ground', label: '地表', value: '平均 −65 °C · 高氯酸盐土壤' },
+        { anchor: 'far', label: '远处', value: '奥林帕斯山 21.9 km（太阳系最高）' },
+      ],
+    },
     source: 'NASA NSSDCA',
     sourceDate: '2024-10',
   },

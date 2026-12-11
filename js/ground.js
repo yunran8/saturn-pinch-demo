@@ -597,6 +597,16 @@ export class GroundScene {
 
     this.camera.position.set(0, cfg.eye ?? 1.7, 0);
     this._updateCamera();
+
+    /* 知识标注的锚点：相机朝 +Z，所以往 +Z 前方摆。
+       四个位置固定：天、左地平线、近地、远处地标；文案在 planets.js 的 ground.marks 里。 */
+    this.anchorPoints = {
+      sky: new THREE.Vector3(0, 420, 1500),
+      haze: new THREE.Vector3(-680, 130, 1600),
+      ground: new THREE.Vector3(80, 1.2, 170),
+      far: new THREE.Vector3(260, 180, 2600),
+    };
+
     this.resize();
   }
 
@@ -1010,9 +1020,21 @@ export class GroundScene {
     }
   }
 
-  /** 这一层没有挂在天上的标注点（main.js 的投影会先问一下） */
-  project() {
-    return { visible: false, x: 0, y: 0 };
+  /** 地表的知识标注锚点（文案在 planets.js 的 ground.marks 里） */
+  project(key) {
+    const v = this.anchorPoints?.[key];
+    if (!v) return { visible: false, x: 0, y: 0 };
+
+    const view = v.clone().applyMatrix4(this.camera.matrixWorldInverse);
+    if (view.z > -20) return { visible: false, x: 0, y: 0 };
+
+    const p = v.clone().project(this.camera);
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const x = (p.x * 0.5 + 0.5) * w;
+    const y = (-p.y * 0.5 + 0.5) * h;
+    const visible = x > -40 && x < w + 40 && y > -40 && y < h + 40;
+    return { visible, x, y };
   }
 
   resize() {

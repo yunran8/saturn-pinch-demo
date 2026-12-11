@@ -1194,7 +1194,8 @@ function applyView(next) {
       const g = getGround(groundKey);
       g.resize();
       g.activate();
-      buildMarks([]);
+      // 卫星支线沿用母星的地表场景，不挂母星的标注
+      buildMarks(groundPinned ? [] : activePlanet?.ground?.marks ?? []);
     }
   } else if (next === 'titan' && titanMoon) {
     titan.resize();
@@ -2214,6 +2215,7 @@ function tick(now) {
     if (g) {
       g.look(cur.x, cur.y);
       g.update(dt);
+      updateMarks(g);
     }
   } else if (viewMode === 'titan') {
     titan.look(cur.x, cur.y);

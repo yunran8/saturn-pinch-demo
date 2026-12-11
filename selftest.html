@@ -218,7 +218,28 @@ try {
     `得到 ${titanMoon?.surfaceMarks?.length} 条`
   );
 
-  /* ---------------- 水星（第二颗可进入的行星） ---------------- */
+  /* ---------------- 行星地表的知识标注 ---------------- */
+  const groundBad = [];
+  for (const p of PLANET_LIST) {
+    const g = p.ground;
+    if (!g) continue; // 还没做地表标注的行星先跳过
+    const marks = g.marks ?? [];
+    const ok =
+      marks.length >= 3 &&
+      marks.length <= 5 &&
+      marks.every((m) => m.anchor && m.label && m.value);
+    if (!ok) groundBad.push(`${p.id}(${marks.length} 条 / 字段${ok ? '齐' : '缺'})`);
+  }
+  assert(
+    '25b 已做地表标注的行星都是 3–5 条且字段齐全',
+    groundBad.length === 0,
+    groundBad.join(' / ')
+  );
+  assert(
+    '25c 火星地表有 4 条标注',
+    (getPlanet('mars')?.ground?.marks?.length ?? 0) === 4,
+    `得到 ${getPlanet('mars')?.ground?.marks?.length} 条`
+  );
 
   const mercury = getPlanet('mercury');
   assert('26 水星资料存在', !!mercury, 'getPlanet("mercury") 返回空');
