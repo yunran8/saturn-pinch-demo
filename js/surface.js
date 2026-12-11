@@ -736,7 +736,7 @@ export class SurfaceScene {
     // 大小按真实半径的平方根压缩：土卫六最大，土卫二/土卫一明显更小，
     // 但都还看得见、点得到（纯真实比例下土卫二不到 2px）。
     const RADIUS_KM = { titan: 2575, iapetus: 735, enceladus: 252, mimas: 198 };
-    const TITAN_VIS = 6200; // 土卫六的视觉半径（km，约 18px）
+    const TITAN_VIS = 3400; // 土卫六的视觉半径（km，约 10px）——再大就抢土星的戏
     const sphereGeo = new THREE.SphereGeometry(1, 40, 28);
     for (const [id, m] of Object.entries(MOON_SKY)) {
       const bodyMat = new THREE.ShaderMaterial({
