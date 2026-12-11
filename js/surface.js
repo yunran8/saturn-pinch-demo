@@ -622,7 +622,7 @@ export class SurfaceScene {
 
           vec3 col = mix(uDarkCol, uRingCol, 0.45 + 0.55 * lit);
           col = mix(col, uSunCol, 0.30 + 0.55 * fwd);
-          col *= (0.45 + 1.5 * lit) * (0.55 + 0.9 * fwd);
+          col *= (0.45 + 1.15 * lit) * (0.50 + 0.70 * fwd);
 
           /* 土星本体投在环上的影子：从环上这点朝太阳走，会不会被土星挡住。
              用球近似（x² + (y/flat)² + z² < R²）。 */

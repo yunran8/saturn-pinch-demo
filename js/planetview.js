@@ -408,9 +408,10 @@ const FRAG = /* glsl */ `
     // 海洋镜面：只有海面反光
     if (uHasSpec > 0.5) {
       vec3 H = normalize(L + V);
-      float s = pow(max(dot(nB, H), 0.0), 90.0);
+      float s = pow(max(dot(nB, H), 0.0), 220.0);
       float mask = texture2D(uSpecTex, vUv).r;
-      col += uSunCol * s * mask * uSpec * day;
+      // 高光收窄、减弱：原来一颗大光斑糊在太平洋上
+      col += uSunCol * s * mask * uSpec * 0.45 * day;
     }
 
     col *= mix(1.0 - uLimb, 1.0, pow(mu, 0.5));
