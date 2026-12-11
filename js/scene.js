@@ -74,7 +74,10 @@ function circleGeometry(r, seg = 256) {
 /* ---------------- 程序化贴图 ---------------- */
 
 // 土星云带（等距圆柱投影）
-function makeSaturnSurface() {
+// 导出 canvas 版本：大小对比浮层要拿同一张贴图去画球，保证"看起来是同一颗土星"
+let saturnCanvasCache = null;
+export function makeSaturnSurfaceCanvas() {
+  if (saturnCanvasCache) return saturnCanvasCache; // 太空场景和对比浮层共用这一份
   const W = 1024;
   const H = 512;
   const cv = document.createElement('canvas');
@@ -148,7 +151,12 @@ function makeSaturnSurface() {
   ctx.fillStyle = pole;
   ctx.fillRect(0, 0, W, H);
 
-  const tex = new THREE.CanvasTexture(cv);
+  saturnCanvasCache = cv;
+  return cv;
+}
+
+function makeSaturnSurface() {
+  const tex = new THREE.CanvasTexture(makeSaturnSurfaceCanvas());
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   tex.wrapS = THREE.RepeatWrapping;

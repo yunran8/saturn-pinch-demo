@@ -579,6 +579,7 @@ export const PLANETS = {
         value: '120,536',
         unit: 'km',
         note: '把 9.4 个地球并排起来，才和它一样宽',
+        compare: 'size',
       },
       {
         label: '公转周期',
@@ -591,6 +592,7 @@ export const PLANETS = {
         value: '0.687',
         unit: 'g/cm³',
         note: '只有水的 0.69 倍，太阳系唯一能浮在水上的行星',
+        compare: 'density',
       },
       {
         label: '主环跨度',
@@ -615,11 +617,51 @@ export const PLANETS = {
       en: 'CLOUD TOPS',
       lead: '土星没有固体地面。你悬在云层顶端，脚下是氨冰晶组成的云海。',
       marks: [
-        { anchor: 'ring', label: '光环', value: '水冰碎块 · 厚 5–30 米' },
+        { anchor: 'ring', label: '光环', value: '水冰碎块 · 厚 5–30 米', compare: 'ring' },
         { anchor: 'wind', label: '风速', value: '最高 400 m/s' },
         { anchor: 'temp', label: '云顶温度', value: '−139 °C（1 巴）' },
-        { anchor: 'air', label: '大气', value: '96.3% 氢 · 3.25% 氦' },
+        { anchor: 'air', label: '大气', value: '96.3% 氢 · 3.25% 氦', compare: 'air' },
       ],
+
+      /* 点「光环」后的对比：宽度和厚度同比例放大到能看懂。
+         NASA NSSDCA 土星环事实表：主环跨度 274,000 km，厚度 5–30 m。 */
+      ring: {
+        note: '土星环的宽度快赶上地月距离了，厚度却只有一栋小楼那么高——' +
+          '把它放大到能看见厚度，宽度就长到没边。',
+        spanKm: 274000,
+        thickM: [5, 30],
+        moonKm: 384400,
+        hairMm: 0.07,
+      },
+
+      /* 点「大气」标点后的对比数据：土星 vs 地球。
+         土星按 NASA NSSDCA（H₂ 96.3% / He 3.25%，余量为甲烷、氨等）；
+         地球是干燥空气的常规组成（水汽另计）。 */
+      air: {
+        note: '土星以氢氦为主，组成接近太阳；地球以氮氧为主，那 21% 的氧气是生命造出来的。' +
+          '土星没有"大气层到头"的分界——往下一直是同一团流体。',
+        saturn: {
+          name: '土星',
+          tag: '96.3% 氢 · 3.25% 氦',
+          note: '氢氦为主，组成接近太阳',
+          parts: [
+            { label: '氢 H₂', pct: 96.3, color: '#e8c98f' },
+            { label: '氦 He', pct: 3.25, color: '#bfa06a' },
+            { label: '其他（甲烷、氨…）', pct: 0.45, color: '#6f5d45' },
+          ],
+        },
+        earth: {
+          name: '地球',
+          tag: '78% 氮 · 21% 氧',
+          note: '干燥空气；水汽另计',
+          parts: [
+            { label: '氮 N₂', pct: 78.08, color: '#7fb3e8' },
+            { label: '氧 O₂', pct: 20.95, color: '#8fe0c0' },
+            { label: '氩 Ar', pct: 0.93, color: '#c0a8e8' },
+            { label: '二氧化碳 CO₂', pct: 0.04, color: '#e8a08a' },
+          ],
+        },
+      },
     },
 
     /* 云层之下（第 3 级）。云层分界来自热化学模型，温度来自 NASA NSSDCA 事实表。 */
@@ -628,11 +670,51 @@ export const PLANETS = {
       en: 'UNDER THE CLOUDS',
       marks: [
         { anchor: 'layers', label: '云层结构', value: '氨冰 1–1.5 巴 · 硫化氢铵 3–4 巴' },
-        { anchor: 'deck', label: '平台气压', value: '约 2 巴 · 温度随深度上升' },
+        { anchor: 'deck', label: '所处气压', value: '约 2 巴 · 温度随深度上升' },
         { anchor: 'wind', label: '高速风', value: '云顶可达 400 m/s' },
         { anchor: 'flash', label: '闪电', value: '卡西尼记录到静电放电（SED）' },
-        { anchor: 'nope', label: '没有地面', value: '再往下是氢流体，直至金属氢' },
+        { anchor: 'nope', label: '没有地面', value: '再往下是氢流体，直至金属氢', compare: 'inside' },
       ],
+
+      /* 点「没有地面」后的剖面：土星没有"地表"这一层，
+         往下只是同一团流体在加压。深度/压力是量级示意，不按比例。 */
+      inside: {
+        note: '土星没有"地面"这一层。往下只会越来越热、越来越密，' +
+          '直到氢被压成能导电的金属氢——中间没有任何一条界线可以站人。',
+        layers: [
+          {
+            name: '云层',
+            at: '0 – 约 10 巴',
+            desc: '氨冰 → 硫化氢铵 → 水云，三层叠在一起',
+            color: '#c9a26c',
+            grow: 1.6,
+          },
+          {
+            name: '分子氢流体',
+            at: '约 10 巴 – 数百万巴',
+            desc: '没有云了，只是越来越稠密的氢',
+            color: '#8a7350',
+            grow: 2.4,
+          },
+          {
+            name: '金属氢',
+            at: '数百万巴以上',
+            desc: '电子被压得可以自由流动，氢变成导体',
+            color: '#4c5f80',
+            grow: 2.4,
+          },
+          {
+            name: '核心',
+            at: '中心',
+            desc: '约 9–22 个地球质量的岩石与冰（示意图）',
+            color: '#343848',
+            grow: 1.2,
+          },
+        ],
+        // 这条虚线画在云层和氢流体之间：本该是地面的位置
+        dashedAt: 0,
+        dashedLabel: '这里本该是地面 —— 没有',
+      },
     },
 
     /* 卫星：土星确认的卫星有 274 颗，这里只放有代表性的几颗。
