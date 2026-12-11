@@ -281,6 +281,33 @@ try {
     `得到 [${allOrders.join(',')}]`
   );
 
+  /* ---------------- 深入层 + 卫星（第五轮） ---------------- */
+  try {
+    const L = await import('./js/layers.js');
+    const ids = ['mercury', 'venus', 'earth', 'mars', 'saturn', 'jupiter', 'uranus', 'neptune'];
+    const missing = ids.filter((id) => !L.PLANET_LAYERS[id]);
+    const badCfg = [];
+    for (const id of ids) {
+      for (const layer of L.PLANET_LAYERS[id] ?? []) {
+        if (layer === 'top' && id !== 'saturn' && !L.CLOUD_CFG[id]) badCfg.push(id + ':top');
+        if (layer === 'under' && !L.UNDER_CFG[id]) badCfg.push(id + ':under');
+        if (layer === 'ground' && !L.GROUND_CFG[id]) badCfg.push(id + ':ground');
+      }
+    }
+    assert('35 八颗行星都有层表', missing.length === 0, '缺：' + missing.join(','));
+    assert('36 层表引用的配置都存在', badCfg.length === 0, '缺：' + badCfg.join(','));
+
+    // 卫星：字段齐全；声明了 hasSurface 的必须有地表配置（土卫六走 titan.js）
+    const allMoons = PLANET_LIST.flatMap((pl) => (pl.moons ?? []).map((m) => ({ pl: pl.id, m })));
+    const noFields = allMoons.filter(({ m }) => !m.id || !m.name || !m.radius || !m.period || !m.one);
+    const noGround = allMoons.filter(({ m }) => m.hasSurface && m.id !== 'titan' && !L.GROUND_CFG[m.id]);
+    assert('37 卫星资料字段齐全', allMoons.length >= 12 && noFields.length === 0,
+      `${allMoons.length} 颗，缺字段 ${noFields.length} 颗`);
+    assert('38 有地表的卫星都能进去', noGround.length === 0, '缺配置：' + noGround.map((x) => x.m.id).join(','));
+  } catch (e) {
+    assert('35 八颗行星都有层表', false, String(e && e.message ? e.message : e));
+  }
+
 } catch (e) {
   results.push('EXCEPTION ' + (e && e.stack ? e.stack : e));
 }

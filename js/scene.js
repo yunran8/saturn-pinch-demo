@@ -808,7 +808,9 @@ export class SpaceScene {
 
   /** level: 0 太阳系 / 1 选中 / 2 云顶 / 3 云层之下 */
   goTo(level) {
-    const target = Math.max(0, Math.min(3, level));
+    /* 以前硬钳到 3（土星那四级）。气态行星后来多了"深处"层，层链到 4，
+       这个 3 就把第 4 层永远挡在外面 —— 表现为"张开手掌要继续往下但没反应"。 */
+    const target = Math.max(0, Math.min(8, level));
     // 从太阳系往外走时，先把当前机位钉住，土星才有参照物飞过来
     if (target > 0 && this.p < 0.001) this._freezeCamera();
     this.targetP = target;

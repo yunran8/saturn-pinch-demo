@@ -4,8 +4,13 @@ import { CloudScene } from './clouds.js';
 import { BelowScene } from './below.js';
 import { TitanScene } from './titan.js';
 import { HandTracker, buildCalibration } from './hand.js';
-import { getPlanet } from './planets.js';
+import { getPlanet, PLANET_LIST } from './planets.js';
 import { PlanetCloseup, PLANET_SETUP } from './planetview.js';
+import { CloudDeck } from './clouddeck.js';
+import { UnderCloud } from './undercloud.js';
+import { GroundScene } from './ground.js';
+import { DeepInterior } from './deep.js';
+import { PLANET_LAYERS, CLOUD_CFG, UNDER_CFG, GROUND_CFG, DEEP_CFG } from './layers.js';
 import { QualityController } from './quality.js';
 
 /* ============================================================
@@ -32,11 +37,13 @@ const els = {
   titleEn: $('viewEn'),
   hintbar: $('hintbar'),
   hint: $('hint'),
+  specBadge: $('specBadge'),
   panel: $('panel'),
   cam: $('cam'),
   skel: $('skel'),
   camOff: $('camOff'),
   camTag: $('camTag'),
+  camStatus: $('camStatus'),
   gPose: $('gPose'),
   gMatch: $('gMatch'),
   fps: $('fps'),
@@ -101,6 +108,58 @@ const below = new BelowScene(surface.renderer, els.surfaceCanvas);
 const titan = new TitanScene(surface.renderer, els.surfaceCanvas);
 const tracker = new HandTracker(els.cam, els.skel);
 
+/* ---------------- 摄像头 / 模型 两段状态 ----------------
+   以前「摄像头未开启」要等 tracker.start() 全部完成才消失，而 start() 里还要下载
+   wasm(约 9 MB) + 手部模型(7.5 MB) 并初始化 GPU —— 线上首次可能十几秒，看起来像卡死。
+   现在拆成两段：摄像头一出画就换掉提示，模型加载期间显示秒数，慢了给明确建议。 */
+
+let modelTick = 0;
+let modelT0 = 0;
+
+function setCamStage(text, warn = false) {
+  if (!els.camStatus) return;
+  els.camStatus.hidden = !text;
+  els.camStatus.textContent = text || '';
+  els.camStatus.classList.toggle('warn', !!warn);
+}
+
+function startModelStatus() {
+  if (modelTick) return;
+  modelT0 = performance.now();
+  const upd = () => {
+    const s = Math.round((performance.now() - modelT0) / 1000);
+    if (s < 3) setCamStage('摄像头已开 · 正在加载识别模型…');
+    else if (s < 20) setCamStage(`摄像头已开 · 加载模型 ${s}s（首次约 16 MB）`);
+    else setCamStage(`加载较慢 ${s}s · 网络问题？可先切鼠标`, true);
+  };
+  upd();
+  modelTick = setInterval(upd, 500);
+}
+
+function stopModelStatus() {
+  clearInterval(modelTick);
+  modelTick = 0;
+  setCamStage('');
+}
+
+tracker.onState = (state) => {
+  if (state === 'camera') {
+    els.camOff.hidden = true;
+    els.camTag.textContent = 'CAM';
+    els.camTag.classList.add('live');
+    document.documentElement.dataset.cam = 'stream';
+    startModelStatus();
+  } else if (state === 'model') {
+    startModelStatus();
+  } else if (state === 'ready') {
+    stopModelStatus();
+    els.camOff.hidden = true;
+    els.camTag.textContent = 'LIVE';
+    els.camTag.classList.add('live');
+    document.documentElement.dataset.cam = 'ready';
+  }
+};
+
 /* 行星近景：开场就建好（着色器在这里一次性编译、贴图 Worker 提前起好），
    这样点行星时不会因为"首次创建 + 编译着色器 + 合成贴图"卡一下。
    所有行星共用一个实例，切星只改 uniform 和贴图。
@@ -114,6 +173,53 @@ function getCloseup() {
    两个 renderer 由一份控制器统一调档：
    帧率低于 45 连续两秒 → 降一档；低于 25 立刻降；高于 57 连续八秒才升回去。
    面板上点「画质」那一行可以手动锁档（自动 → 高 → 中 → 低 → 自动）。 */
+
+/* ---------- 深入层：每颗行星往下能钻几层 ----------
+   土星走自己的四级（closeup → clouds.js → below.js），其余行星用通用层：
+   planet（近景）→ top（云顶）→ under（云下）/ ground（地表）。 */
+const cloudDecks = new Map(); // planetId → CloudDeck
+const underClouds = new Map(); // planetId → UnderCloud
+const grounds = new Map(); // key → GroundScene（行星地表 / 卫星地表共用）
+const deepScenes = new Map(); // planetId → DeepInterior（推测剖面）
+let groundKey = 'mercury'; // 当前地表是谁：行星 id 或卫星 id
+let groundPinned = false; // true = 从卫星支线进来的（层级不随 p 走）
+let groundStay = 1; // 卫星支线是从第几层进来的
+
+/** 这颗行星的视图链：第 0 层永远是 space */
+function viewChain(id) {
+  const rest = PLANET_LAYERS[id] ?? [];
+  return ['space', id === 'saturn' ? 'closeup' : 'planet', ...rest];
+}
+
+function getCloudDeck(id) {
+  if (!cloudDecks.has(id)) {
+    cloudDecks.set(id, new CloudDeck(surface.renderer, els.surfaceCanvas, surface, CLOUD_CFG[id]));
+  }
+  return cloudDecks.get(id);
+}
+
+function getUnderCloud(id) {
+  if (!underClouds.has(id)) {
+    underClouds.set(id, new UnderCloud(surface.renderer, els.surfaceCanvas, UNDER_CFG[id]));
+  }
+  return underClouds.get(id);
+}
+
+function getDeep(id) {
+  if (!deepScenes.has(id)) {
+    if (!DEEP_CFG[id]) return null;
+    // 不挂 film：后期链的胶片颗粒在这么暗的画面里会变成满屏雪花
+    deepScenes.set(id, new DeepInterior(surface.renderer, els.surfaceCanvas, DEEP_CFG[id], null));
+  }
+  return deepScenes.get(id);
+}
+
+function getGround(key) {
+  if (!grounds.has(key)) {
+    grounds.set(key, new GroundScene(surface.renderer, els.surfaceCanvas, GROUND_CFG[key]));
+  }
+  return grounds.get(key);
+}
 
 let started = false; // 开场卡点掉之前不弹画质提示（会糊在开场卡上）
 
@@ -153,6 +259,9 @@ window.__demo = {
   gestureAction,
   getCloseup,
   closeup: closeupScene,
+  grounds,
+  cloudDecks,
+  underClouds,
 };
 // 云顶的渲染问题（着色器编译失败 / 后期不可用）直接弹到屏幕上，别只躺在 console 里
 surface.onError = (msg) => {
@@ -357,20 +466,27 @@ function applyView(next) {
   quality.grace(1.2);
   viewMode = next;
   moonSel = null;
-  if (next === 'titan' || next === 'planet') armed = false; // 进下一层要重新捏合解锁
+  if (next !== 'space' && next !== 'closeup') armed = false; // 进下一层要重新捏合解锁
   document.body.classList.toggle('surface', next !== 'space');
   document.body.classList.toggle('closeup', next === 'closeup' || next === 'planet');
   document.body.classList.toggle('top', next === 'top');
-  document.body.classList.toggle('below', next === 'below');
+  document.body.classList.toggle('below', next === 'below' || next === 'under');
   document.body.classList.toggle('titan', next === 'titan');
+  document.body.classList.toggle('ground', next === 'ground');
   scene.skipRender = next !== 'space';
-  els.backBtn.hidden = next !== 'titan';
-  if (next === 'titan') {
-    els.backBtn.textContent = moonFrom === 'closeup' ? '← 返回近景' : '← 返回云顶';
-  }
 
-  // 卫星资料卡只在这两层有效
-  if (next !== 'top' && next !== 'closeup') closeDossier();
+  // "返回"按钮只给支线（土卫六 / 卫星地表）
+  const branch = next === 'titan' || (next === 'ground' && groundPinned);
+  els.backBtn.hidden = !branch;
+  if (next === 'titan') els.backBtn.textContent = moonFrom === 'closeup' ? '← 返回近景' : '← 返回云顶';
+  if (next === 'ground' && groundPinned) els.backBtn.textContent = '← 返回近景';
+
+  // 卫星资料卡只在近景 / 云顶这两层有效
+  if (next !== 'top' && next !== 'closeup' && next !== 'planet') closeDossier();
+
+  const isSaturn = activePlanet?.id === 'saturn';
+  if (next !== 'ground') groundPinned = false;
+  if (next !== 'deep' && els.specBadge) els.specBadge.hidden = true;
 
   if (next === 'closeup') {
     surface.resize();
@@ -380,29 +496,73 @@ function applyView(next) {
     const m = getCloseup();
     m.resize();
     m.activate();
-    if (activePlanet) m.setPlanet(activePlanet.id);
+    if (activePlanet) {
+      m.setPlanet(activePlanet.id);
+      m.setMoons(activePlanet.moons ?? []);
+    }
     buildMarks([]);
   } else if (next === 'top') {
-    clouds.resize();
-    clouds.activate();
-    buildMarks(cardPlanet.surface.marks);
+    if (isSaturn) {
+      clouds.resize();
+      clouds.activate();
+      buildMarks(cardPlanet?.surface?.marks ?? []);
+    } else if (CLOUD_CFG[activePlanet?.id]) {
+      const d = getCloudDeck(activePlanet.id);
+      d.resize();
+      d.activate();
+      buildMarks([]);
+      surface.resize(); // 云顶和近景共用画布，尺寸要一致
+    }
   } else if (next === 'below') {
     below.resize();
     below.activate();
-    buildMarks(cardPlanet.below.marks);
+    buildMarks(cardPlanet?.below?.marks ?? []);
+  } else if (next === 'under') {
+    if (UNDER_CFG[activePlanet?.id]) {
+      const u = getUnderCloud(activePlanet.id);
+      u.resize();
+      u.activate();
+      buildMarks([]);
+      surface.resize();
+    }
+  } else if (next === 'deep') {
+    const d = getDeep(activePlanet?.id);
+    if (d) {
+      d.resize();
+      d.activate();
+      buildMarks([]);
+      surface.resize();
+    }
+    if (els.specBadge) els.specBadge.hidden = false;
+  } else if (next === 'ground') {
+    // 从层链走进来的地表用当前行星自己的配置；卫星支线才保留 groundKey
+    if (!groundPinned) groundKey = GROUND_CFG[activePlanet?.id] ? activePlanet.id : 'mercury';
+    if (GROUND_CFG[groundKey]) {
+      const g = getGround(groundKey);
+      g.resize();
+      g.activate();
+      buildMarks([]);
+    }
   } else if (next === 'titan' && titanMoon) {
     titan.resize();
     titan.activate();
-    buildMarks(titanMoon.surfaceMarks);
+    buildMarks(titanMoon.surfaceMarks ?? []);
   }
 }
 
+/** 每一层的中文名（"往下"按钮和标题共用） */
+const LAYER_LABEL = { top: '云顶', below: '云下', under: '云下', ground: '地表', deep: '深处' };
+
 /** 当前该用哪个场景做投影（卫星位置 / 标注） */
 function activeScene() {
+  const id = activePlanet?.id;
   if (viewMode === 'closeup') return surface;
   if (viewMode === 'planet') return closeupScene;
-  if (viewMode === 'top') return clouds;
+  if (viewMode === 'top') return id === 'saturn' ? clouds : cloudDecks.get(id) ?? null;
   if (viewMode === 'below') return below;
+  if (viewMode === 'under') return underClouds.get(id) ?? null;
+  if (viewMode === 'deep') return deepScenes.get(id) ?? null;
+  if (viewMode === 'ground') return grounds.get(groundKey) ?? null;
   if (viewMode === 'titan') return titan;
   return null;
 }
@@ -451,8 +611,13 @@ function buildSkyMoons(planet) {
 
 /* 名字贴在 3D 卫星圆盘旁边；准星靠近时亮起来 */
 function updateSkyMoons(px, py) {
+  const sc = activeScene();
+  if (!sc || typeof sc.project !== 'function') {
+    for (const el of els.skyMoons.children) el.classList.add('hide');
+    return;
+  }
   for (const el of els.skyMoons.children) {
-    const p = activeScene()?.project('moon:' + el.dataset.id) ?? { visible: false };
+    const p = sc.project('moon:' + el.dataset.id) ?? { visible: false };
     if (!p.visible) {
       el.classList.add('hide');
       continue;
@@ -465,8 +630,11 @@ function updateSkyMoons(px, py) {
 }
 
 function moonNear(px, py, radius = 95) {
-  for (const m of cardPlanet?.moons ?? []) {
-    const p = activeScene()?.project('moon:' + m.id) ?? { visible: false };
+  const sc = activeScene();
+  if (!sc || typeof sc.project !== 'function') return null;
+  // 必须用"当前这颗行星"的卫星：cardPlanet 是加载时的快照（永远是土星）
+  for (const m of activePlanet?.moons ?? cardPlanet?.moons ?? []) {
+    const p = sc.project('moon:' + m.id) ?? { visible: false };
     if (p.visible && Math.hypot(p.x - px, p.y - py) < radius) return m;
   }
   return null;
@@ -479,8 +647,18 @@ function moonAt(px, py) {
 function openMoon(m) {
   // 记住是从哪一层点进去的，返回时回到那一层
   moonFrom = viewMode === 'closeup' ? 'closeup' : 'top';
-  if (m.hasSurface) switchView('titan');
-  else openDossier(m);
+  if (m.id === 'titan') {
+    // 土卫六有自己的地表场景（有大气、有甲烷湖）
+    switchView('titan');
+  } else if (m.hasSurface && GROUND_CFG[m.id]) {
+    // 其余卫星地表走通用地表层
+    groundKey = m.id;
+    groundPinned = true;
+    groundStay = Math.max(1, scene.settledLevel);
+    switchView('ground');
+  } else {
+    openDossier(m);
+  }
 }
 
 function openDossier(m) {
@@ -570,10 +748,10 @@ function doSelect(source) {
 
 function doOpen() {
   const lv = scene.settledLevel;
-  // 第 1 级（选中）→ 云顶；第 2 级（云顶）→ 云层之下
-  if (lv !== 1 && lv !== 2) return false;
-  // 只做了一层的行星（水星）没有下一级
-  if (activePlanet && activePlanet.id !== 'saturn') return false;
+  if (lv < 1) return false;
+  // 这颗行星往下有几层由 PLANET_LAYERS 决定
+  const maxLv = viewChain(activePlanet?.id).length - 1;
+  if (lv >= maxLv) return false;
   scene.goTo(lv + 1);
   return true;
 }
@@ -611,24 +789,144 @@ function gestureAction(pose) {
     return;
   }
 
-  // 行星近景：和土卫六地表同一套闸门——
-  // 先捏合解锁，再五指聚拢保持（准星上有百分比），才退回太阳系。
-  if (viewMode === 'planet') {
+  /* 云下 / 行星地表：和土卫六地表同一套闸门（解锁 → 聚拢保持 → 退回上一层） */
+  if (viewMode === 'under' || viewMode === 'deep' || (viewMode === 'ground' && !groundPinned)) {
     const now = performance.now();
     if (calibrating || !tracker.calib) return;
     if (now < cmdLockUntil) return;
     if (armed && now - armedAt > ARM_MS) armed = false;
+    const chain = viewChain(activePlanet?.id);
+    const hasNext = scene.settledLevel < chain.length - 1;
+    const nextName = LAYER_LABEL[chain[scene.settledLevel + 1]] ?? '下一层';
 
     if (pose === 'pinch') {
       armed = true;
       armedAt = now;
       cmdLockUntil = now + 400;
-      toast('已解锁：五指聚拢保持 = 退回太阳系', 2200);
+      toast(
+        hasNext
+          ? '已解锁：张开 = 进入' + nextName + '，聚拢保持 = 退回'
+          : '已解锁：五指聚拢保持 = 退回上一层',
+        2200
+      );
+      return;
+    }
+    /* 这里原来只有 pinch / fist，缺了 open ——
+       提示写着"张开 = 继续往下"，代码里却没这个分支，所以怎么张都没反应。 */
+    if (pose === 'open' && armed) {
+      armed = false;
+      cmdLockUntil = now + 700;
+      if (hasNext && doOpen()) {
+        toast('进入' + (activePlanet?.name ?? '') + ' · ' + nextName, 1400);
+      } else {
+        toast('已经是最后一层了：聚拢保持 = 退回', 1800);
+      }
       return;
     }
     if (pose === 'fist' && armed) {
       armed = false;
-      cmdLockUntil = now + 500;
+      cmdLockUntil = now + 520;
+      doBack();
+      return;
+    }
+    return;
+  }
+
+  /* 卫星地表（支线）：聚拢 = 回到进入前的那一层 */
+  if (viewMode === 'ground' && groundPinned) {
+    const now = performance.now();
+    if (calibrating || !tracker.calib) return;
+    if (now < cmdLockUntil) return;
+    if (armed && now - armedAt > ARM_MS) armed = false;
+    if (pose === 'pinch') {
+      armed = true;
+      armedAt = now;
+      cmdLockUntil = now + 400;
+      toast('已解锁：五指聚拢保持 = 返回', 2200);
+      return;
+    }
+    if (pose === 'fist' && armed) {
+      armed = false;
+      cmdLockUntil = now + 520;
+      const chain = viewChain(activePlanet?.id);
+      switchView(chain[Math.min(groundStay, chain.length - 1)]);
+      return;
+    }
+    return;
+  }
+
+  /* 行星近景：流程和土星近景**完全一致**——
+       捏合在卫星上 → 选中（张开手掌进入该卫星）
+       捏合在星球上 → 直接进下一层
+       捏合在空处   → 解锁；张开 = 进下一层，五指聚拢保持 = 退回太阳系
+     以前这里 pinch 之后直接 return，所以"张开手掌"永远没反应。 */
+  if (viewMode === 'planet') {
+    const now = performance.now();
+    if (calibrating || !tracker.calib) return;
+    if (now < cmdLockUntil) return;
+    if (armed && now - armedAt > ARM_MS) armed = false;
+    const px = cur.x * view.w;
+    const py = cur.y * view.h;
+    const onPlanet = !!closeupScene?.hitTest(px, py).hit;
+    const chain = viewChain(activePlanet?.id);
+    const nextName = LAYER_LABEL[chain[2]] ?? '下一层';
+    const hasNext = chain.length > 2;
+
+    if (pose === 'pinch') {
+      const m = moonNear(px, py, 82);
+      if (m) {
+        moonSel = m;
+        armed = true;
+        armedAt = now;
+        cmdLockUntil = now + 400;
+        toast('已选中 ' + m.name + '：张开手掌进入', 2200);
+        return;
+      }
+      if (onPlanet) {
+        moonSel = null;
+        if (doOpen()) {
+          cmdLockUntil = now + 700;
+          armed = false;
+          toast('进入' + (activePlanet?.name ?? '行星') + ' · ' + nextName, 1400);
+        } else {
+          toast('已经是最后一层了', 1400);
+        }
+        return;
+      }
+      armed = true;
+      armedAt = now;
+      cmdLockUntil = now + 400;
+      toast(
+        hasNext
+          ? '已解锁：张开手掌 = 进入' + nextName + '，聚拢保持 = 退回太阳系'
+          : '已解锁：五指聚拢保持 = 退回太阳系',
+        2200
+      );
+      return;
+    }
+
+    if (pose === 'open' && armed) {
+      if (moonSel) {
+        const m = moonSel;
+        moonSel = null;
+        armed = false;
+        cmdLockUntil = now + 600;
+        openMoon(m);
+        return;
+      }
+      armed = false;
+      cmdLockUntil = now + 700;
+      if (hasNext && doOpen()) {
+        toast('进入' + (activePlanet?.name ?? '行星') + ' · ' + nextName, 1400);
+      } else {
+        toast('已经是最后一层了：五指聚拢保持 = 退回太阳系', 1800);
+      }
+      return;
+    }
+
+    if (pose === 'fist' && armed) {
+      armed = false;
+      cmdLockUntil = now + 520;
       scene.goTo(0);
       return;
     }
@@ -654,6 +952,14 @@ function gestureAction(pose) {
       cmdLockUntil = performance.now() + 700;
       return;
     }
+  }
+
+  // 近景：张开手掌 → 没有选中卫星时就往下钻（和行星近景保持一致）
+  if (viewMode === 'closeup' && pose === 'open' && armed && !moonSel) {
+    armed = false;
+    cmdLockUntil = performance.now() + 700;
+    if (!doOpen()) toast('已经是最后一层了', 1400);
+    return;
   }
 
   // 近景：张开手掌 → 进入刚才选中的卫星
@@ -685,7 +991,9 @@ function gestureAction(pose) {
       armed = true;
       armedAt = now;
       cmdLockUntil = now + 400;
-      toast(lv === 2 ? '已解锁：张开 = 下潜到云层之下，聚拢 = 退回' : lv === 1 ? '已解锁：张开 = 放大，聚拢 = 退回' : '已解锁：聚拢 = 退回', 2000);
+      const chain = viewChain(activePlanet?.id);
+      const canOpen = lv < chain.length - 1;
+      toast(canOpen ? '已解锁：张开 = 继续往下，聚拢 = 退回' : '已解锁：聚拢 = 退回', 2000);
     }
     return;
   }
@@ -693,7 +1001,7 @@ function gestureAction(pose) {
   if (!armed) return;
 
   let done = false;
-  if (pose === 'open' && (lv === 1 || lv === 2)) done = doOpen();
+  if (pose === 'open' && lv >= 1) done = doOpen();
   else if (pose === 'fist' && lv >= 1) done = doBack();
   if (!done) return;
 
@@ -737,7 +1045,37 @@ window.addEventListener('pointerdown', (e) => {
     return;
   }
   if (viewMode === 'planet') {
-    scene.goTo(0);
+    if (closeupScene && closeupScene.hitTest(e.clientX, e.clientY).hit) {
+      doOpen();
+    } else {
+      const chain = viewChain(activePlanet?.id);
+      const nextName = LAYER_LABEL[chain[2]] ?? '下一层';
+      toast('点星球 = 进入' + nextName + '　｜　右键 / Esc = 退回太阳系', 1900);
+    }
+    return;
+  }
+  // 云下 / 行星地表：点空白 = 退回（和近景的"点星球才进去"区分开）
+  if (viewMode === 'under' || viewMode === 'deep') {
+    const chain = viewChain(activePlanet?.id);
+    const lv = scene.settledLevel;
+    // 云下还有"深处"时，点空白也是往下走；到底了才退回
+    if (lv < chain.length - 1) doOpen();
+    else doBack();
+  }
+  if (viewMode === 'ground') {
+    if (groundPinned) {
+      const chain = viewChain(activePlanet?.id);
+      switchView(chain[Math.min(groundStay, chain.length - 1)]);
+    } else {
+      doBack();
+    }
+    return;
+  }
+  if (viewMode === 'top' && activePlanet?.id !== 'saturn') {
+    // 其它行星的云顶：点空白 = 往下钻 / 再点 = 退回
+    const lv = scene.settledLevel;
+    if (lv < viewChain(activePlanet?.id).length - 1) doOpen();
+    else doBack();
     return;
   }
 
@@ -779,11 +1117,14 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     const lv = scene.settledLevel;
     if (lv === 0) doSelect('mouse');
-    else if (lv === 1 || lv === 2) doOpen();
+    else doOpen();
   } else if (e.key === 'Escape' || e.key === 'Backspace') {
     e.preventDefault();
     if (viewMode === 'titan') switchView(moonFrom);
-    else if (!els.dossier.hidden) closeDossier();
+    else if (viewMode === 'ground' && groundPinned) {
+      const chain = viewChain(activePlanet?.id);
+      switchView(chain[Math.min(groundStay, chain.length - 1)]);
+    } else if (!els.dossier.hidden) closeDossier();
     else doBack();
   } else if (e.key === 'q' || e.key === 'Q') {
     quality.cycle();
@@ -950,13 +1291,36 @@ els.recalibBtn.addEventListener('click', () => runCalibration());
 
 async function startHand() {
   setMode('hand');
-  if (tracker.running) return true;
-  try {
-    await tracker.start();
-    els.camOff.hidden = true;
-    els.camTag.textContent = 'LIVE';
-    document.documentElement.dataset.cam = 'ready';
 
+  if (!tracker.running) {
+    tracker.prefetch();
+    try {
+      await tracker.start();
+    } catch (err) {
+      console.error(err);
+      tracker.cancel();          // 失败时把摄像头关掉，别让指示灯亮着
+      stopModelStatus();
+      els.camOff.hidden = false;
+      els.camTag.textContent = '—';
+      els.camTag.classList.remove('live');
+      document.documentElement.dataset.cam = 'error';
+      setMode('mouse');
+      toast(`摄像头/模型启动失败：${err?.message || err}　先用鼠标试试`, 4200);
+      showError(`[camera] ${err?.message || err}`);
+      return false;
+    }
+  }
+
+  // 走到这里模型已就绪（tracker.onState('ready') 已经把界面切到 LIVE）
+  els.camOff.hidden = true;
+  els.camTag.textContent = 'LIVE';
+  els.camTag.classList.add('live');
+  stopModelStatus();
+
+  // 等待期间用户已经切回鼠标：模型留着，等他再切回手势模式时再校准
+  if (mode !== 'hand') return true;
+
+  if (!tracker.calib) {
     const saved = loadCalibration();
     if (saved) {
       tracker.setCalibration(saved);
@@ -964,15 +1328,8 @@ async function startHand() {
     } else {
       await runCalibration();
     }
-    return true;
-  } catch (err) {
-    console.error(err);
-    setMode('mouse');
-    toast(`摄像头启动失败：${err?.message || err}　先用鼠标试试`, 4200);
-    showError(`[camera] ${err?.message || err}`);
-    document.documentElement.dataset.cam = 'error';
-    return false;
   }
+  return true;
 }
 
 els.startCam.addEventListener('click', async () => {
@@ -1038,20 +1395,26 @@ function tick(now) {
   //   p ≈ 1  近景（太空看土星，卫星从这里进）
   //   p ≈ 2  云顶
   //   p ≈ 3  云层之下
+  /* 视图链驱动：chain[0] = 太阳系，chain[1] = 近景，之后是各行星自己的层 */
+  const chain = viewChain(activePlanet?.id);
+  const topLevel = chain.length - 1;
+  const tLevel = Math.max(0, Math.min(topLevel, Math.round(scene.targetP)));
   let wantView = 'space';
-  // 土星走四级（近景 → 云顶 → 云下）；其它行星各只有一层近景
-  const closeView = activePlanet && activePlanet.id !== 'saturn' ? 'planet' : 'closeup';
-  if (scene.targetP >= 3) wantView = 'below';
-  else if (scene.targetP >= 2) wantView = scene.p > 1.75 ? 'top' : closeView;
-  else if (scene.targetP >= 1) wantView = scene.p > 0.55 ? closeView : 'space';
+  if (tLevel >= 1) {
+    // 上行时 p 走到"差一点到"才切，画面不会提前跳；下行时按 p 回退
+    const thresh = tLevel === 1 ? 0.55 : tLevel - 0.28;
+    wantView = scene.p > thresh ? chain[tLevel] : chain[tLevel - 1];
+  }
 
-  // 土卫六是手动进入的支线：只有"层级真的变了"才把视图顶回去，
-  // 否则刚点进去的那一帧就会被切走（表现就是"点不进去"）
+  /* 支线（土卫六 / 卫星地表）是手动进的：只有"层级真的变了"才把视图顶回去，
+     否则刚点进去那一帧就会被切走（表现就是"点不进去"）。 */
   if (viewMode === 'titan') {
     const stayLevel = moonFrom === 'closeup' ? 1 : 2;
     if (scene.targetP !== stayLevel) {
-      switchView(scene.targetP >= 2 ? 'top' : scene.targetP >= 1 ? 'closeup' : 'space');
+      switchView(scene.targetP >= 2 ? chain[Math.min(2, topLevel)] : scene.targetP >= 1 ? chain[1] : 'space');
     }
+  } else if (viewMode === 'ground' && groundPinned) {
+    if (scene.targetP !== groundStay) switchView(chain[Math.min(groundStay, topLevel)]);
   } else {
     switchView(wantView);
   }
@@ -1065,19 +1428,45 @@ function tick(now) {
     surface.update(dt);
     updateSkyMoons(px, py);
   } else if (viewMode === 'top') {
-    const overMoon = moonNear(px, py, 95);
-    if (hoverMoon || overMoon) clouds.holdLook();
-    else clouds.look(cur.x, cur.y);
-    clouds.update(dt);
-    updateMarks(clouds);
-    updateSkyMoons(px, py);
+    const isSaturn = activePlanet?.id === 'saturn';
+    const sc = isSaturn ? clouds : activeScene();
+    if (sc) {
+      const overMoon = moonNear(px, py, 95);
+      if (hoverMoon || overMoon) sc.holdLook();
+      else sc.look(cur.x, cur.y);
+      sc.update(dt);
+      if (isSaturn) updateMarks(clouds);
+      updateSkyMoons(px, py);
+    }
   } else if (viewMode === 'below') {
     below.look(cur.x, cur.y);
     below.update(dt);
     updateMarks(below);
   } else if (viewMode === 'planet') {
-    getCloseup().look(cur.x, cur.y);
+    // 近景层：准星靠近卫星时冻结环视
+    const overMoon = moonNear(px, py, 95);
+    if (hoverMoon || overMoon) getCloseup().holdLook();
+    else getCloseup().look(cur.x, cur.y);
     getCloseup().update(dt);
+    updateSkyMoons(px, py);
+  } else if (viewMode === 'deep') {
+    const d = deepScenes.get(activePlanet?.id);
+    if (d) {
+      d.look(cur.x, cur.y);
+      d.update(dt);
+    }
+  } else if (viewMode === 'under') {
+    const u = activeScene();
+    if (u) {
+      u.look(cur.x, cur.y);
+      u.update(dt);
+    }
+  } else if (viewMode === 'ground') {
+    const g = activeScene();
+    if (g) {
+      g.look(cur.x, cur.y);
+      g.update(dt);
+    }
   } else if (viewMode === 'titan') {
     titan.look(cur.x, cur.y);
     titan.update(dt);
@@ -1117,20 +1506,34 @@ function tick(now) {
           : '';
 
   // 标题
-  // 标题：土星走四级；别的行星目前只有一层近景
-  const titles = [
-    ['太阳系', 'SOLAR SYSTEM'],
-    [activePlanet && activePlanet.id !== 'saturn' ? activePlanet.name + ' · 近景' : '土星 · 近景',
-      activePlanet && activePlanet.id !== 'saturn' ? activePlanet.en + ' CLOSE-UP' : 'SATURN CLOSE-UP'],
-    ['土星 · 云顶', 'CLOUD TOPS'],
-    ['土星 · 云下', 'UNDER THE CLOUDS'],
-  ];
-  const t =
-    viewMode === 'titan'
-      ? ['土卫六 · 地表', 'TITAN SURFACE']
-      : viewMode === 'planet'
-        ? [activePlanet.name + ' · 近景', activePlanet.en + ' CLOSE-UP']
-        : titles[lv >= 0 ? lv : scene.p < 0.5 ? 0 : scene.p < 1.5 ? 1 : scene.p < 2.5 ? 2 : 3];
+  /* 标题：按"当前视图在层链里的位置"取名，不再写死土星 */
+  const LAYER_TITLE = {
+    top: ['云顶', 'CLOUD TOPS'],
+    below: ['云下', 'UNDER THE CLOUDS'],
+    under: ['云下', 'UNDER THE CLOUDS'],
+    deep: ['深处', 'DEEP INTERIOR'],
+    ground: ['地表', 'SURFACE'],
+  };
+  let t;
+  if (viewMode === 'titan') {
+    t = ['土卫六 · 地表', 'TITAN SURFACE'];
+  } else if (viewMode === 'ground' && groundPinned) {
+    const mm = (activePlanet?.moons ?? []).find((x) => x.id === groundKey);
+    t = [(mm?.name ?? '卫星') + ' · 地表', (mm?.en ?? 'MOON') + ' SURFACE'];
+  } else {
+    const curChain = viewChain(activePlanet?.id);
+    const rawLv = lv >= 0 ? lv : Math.round(scene.p);
+    const level = Math.max(0, Math.min(curChain.length - 1, rawLv));
+    const view = curChain[level];
+    const pName = activePlanet?.name ?? '太阳系';
+    const pEn = activePlanet?.en ?? '';
+    if (level === 0) t = ['太阳系', 'SOLAR SYSTEM'];
+    else if (level === 1) t = [pName + ' · 近景', pEn + ' CLOSE-UP'];
+    else {
+      const lt = LAYER_TITLE[view] ?? ['近景', 'CLOSE-UP'];
+      t = [pName + ' · ' + lt[0], lt[1]];
+    }
+  }
   if (els.titleName.textContent !== t[0]) {
     els.titleName.textContent = t[0];
     els.titleEn.textContent = t[1];
@@ -1143,10 +1546,14 @@ function tick(now) {
 
   // 提示
   if (viewMode === 'planet') {
+    // 近景层的提示必须点名"进入哪一层"，不然用户找不到往下的入口
+    const nextName = LAYER_LABEL[viewChain(activePlanet?.id)[2]] ?? '下一层';
     setHint(
       mode === 'hand'
-        ? '移动手掌 = 环视　｜　捏合解锁 → 五指聚拢保持 = 退回太阳系'
-        : '移动准星 = 环视　｜　点击 / 右键 / Esc = 退回太阳系'
+        ? armed
+          ? '捏合 / 张开 = 进入' + nextName + '　｜　五指聚拢保持 = 退回太阳系'
+          : '准星压在星球上捏合 = 进入' + nextName
+        : '点星球 = 进入' + nextName + '　｜　点卫星名 = 查看　｜　右键 / Esc = 退回'
     );
   } else if (viewMode === 'titan') {
     setHint(
@@ -1155,6 +1562,8 @@ function tick(now) {
         : '移动准星 = 环视　｜　点击 / 右键 / Esc = 返回'
     );
   } else if (mode === 'hand') {
+    const hChain = viewChain(activePlanet?.id);
+    const hMax = hChain.length - 1;
     if (lv === 0)
       setHint(
         !overPlanet
@@ -1163,17 +1572,20 @@ function tick(now) {
             ? '捏合 → 选中' + (overPlanetName ?? '行星')
             : '这颗还没做'
       );
-    else if (lv === 1) setHint(armed ? '捏土星 / 张开 = 放大　｜　聚拢保持 = 退回' : '捏土星 = 放大｜捏卫星 = 查看（先捏一下解锁）');
-    else if (lv === 2)
-      setHint(
-        armed
-          ?'张开 = 下潜　｜　五指聚拢保持 = 退回'
-          : '先捏合一下 → 解锁下潜 / 退回'
-      );
-    else if (lv === 3)
-      setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁退回（移动手掌可环视）');
-    else setHint('　');
+    else if (viewMode === 'ground' && groundPinned)
+      setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 返回' : '先捏合一下 → 解锁返回');
+    else if (lv === 1) {
+      const nextName = LAYER_LABEL[viewChain(activePlanet?.id)[2]] ?? '下一层';
+      setHint(armed ? '张开 / 点星球 = 进入' + nextName + '　｜　聚拢保持 = 退回' : '准星压在星球上捏合 = 进入' + nextName);
+    }
+    else if (lv < hMax) {
+      const nn = LAYER_LABEL[viewChain(activePlanet?.id)[lv + 1]] ?? '下一层';
+      setHint(armed ? '张开 = 进入' + nn + '　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁');
+    }
+    else setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁退回（移动手掌可环视）');
   } else {
+    const hChainM = viewChain(activePlanet?.id);
+    const hMax = hChainM.length - 1;
     if (lv === 0)
       setHint(
         !overPlanet
@@ -1182,10 +1594,16 @@ function tick(now) {
             ? '点击 → 选中' + (overPlanetName ?? '行星')
             : '这颗还没做'
       );
-    else if (lv === 1) setHint('点土星 = 进入　｜　点卫星名 = 查看卫星　｜　右键 / Esc = 退回');
-    else if (lv === 2) setHint('点空白 = 下潜　｜　右键 / Esc = 退回');
-    else if (lv === 3) setHint('移动准星 = 环视　｜　右键 / Esc = 退回');
-    else setHint('　');
+    else if (viewMode === 'ground' && groundPinned) setHint('移动准星 = 环视　｜　点击 / 右键 / Esc = 返回');
+    else if (lv === 1) {
+      const nextName = LAYER_LABEL[viewChain(activePlanet?.id)[2]] ?? '下一层';
+      setHint('点星球 = 进入' + nextName + '　｜　点卫星名 = 查看卫星　｜　右键 / Esc = 退回');
+    }
+    else if (lv < hMax) {
+      const nn = LAYER_LABEL[viewChain(activePlanet?.id)[lv + 1]] ?? '下一层';
+      setHint('点空白 = 进入' + nn + '　｜　右键 / Esc = 退回');
+    }
+    else setHint('移动准星 = 环视　｜　点击 / 右键 / Esc = 退回');
   }
   els.hintbar.classList.toggle('hot', overPlanet || armed);
 
@@ -1223,7 +1641,8 @@ requestAnimationFrame(tick);
 /* ---------------- 调试参数 ----------------
    ?auto=mouse   跳过开场，直接鼠标模式
    ?auto=hand    跳过开场，直接连摄像头（没校准会走校准流程）
-   ?level=1|2    直接跳到第几级
+   ?level=1|2|3  直接跳到这颗行星的第几层
+   ?ground=io    直接进某颗卫星的地表（月球 / 木卫一 / 木卫二 / 海卫一）
    ?nocalib=1    不弹校准
    ?static=1     关掉所有过渡（无头截图用）
 ------------------------------------------------ */
@@ -1246,30 +1665,66 @@ requestAnimationFrame(tick);
     else setMode('mouse');
   }
 
-  const lv = Number(params.get('level'));
-  if (lv >= 1 && lv <= 3) {
-    setTimeout(() => {
-      scene.goTo(lv);
-      scene.p = lv;
-      scene.targetP = lv;
-    }, 500);
-  }
-
-  // 直接进某颗行星的近景（截图 / 调试用）：?planet=venus
+  // 直接进某颗行星（截图 / 调试用）：?planet=venus
   const wantPlanet = params.get('planet');
-  if (wantPlanet && PLANET_SETUP[wantPlanet]) {
+  if (wantPlanet && (PLANET_SETUP[wantPlanet] || wantPlanet === 'saturn')) {
     activePlanet = getPlanet(wantPlanet) ?? activePlanet;
     if (activePlanet) {
       buildCard(activePlanet);
       buildSkyMoons(activePlanet);
     }
-    closeupScene.preload(wantPlanet);
-    setTimeout(() => {
+    if (wantPlanet !== 'saturn') closeupScene.preload(wantPlanet);
+    const enterPlanet = () => {
       scene.selectPlanet(wantPlanet);
       scene.goTo(1);
       scene.p = 1;
       scene.targetP = 1;
-    }, 500);
+    };
+    setTimeout(enterPlanet, 500);
+    // 有些行星（土星是初始选中那颗）在 selectPlanet 里会重排机位，5 秒后再补一次
+    setTimeout(() => {
+      if (scene.settledLevel < 1) enterPlanet();
+    }, 1600);
+  }
+
+  /* ?level=N 跳到这颗行星的第 N 层（1 近景 / 2 云顶或地表 / 3 最里层）。
+     必须放在 ?planet 之后：先定行星，才知道它有几层。 */
+  const wantLevel = Number(params.get('level'));
+  if (wantLevel >= 1) {
+    const maxLv = viewChain(activePlanet?.id).length - 1;
+    const lv = Math.min(wantLevel, maxLv);
+    setTimeout(() => {
+      scene.goTo(lv);
+      scene.p = lv;
+      scene.targetP = lv;
+    }, 700);
+  }
+
+  // 直接进某颗卫星 / 行星的地表（截图 / 调试用）：?ground=io / ?ground=mars
+  const wantGround = params.get('ground');
+  if (wantGround && GROUND_CFG[wantGround]) {
+    // 找到它属于哪颗行星（卫星地表要先把那颗行星的层级推到近景，支线才站得住）
+    const owner = PLANET_LIST.find((pl) => (pl.moons ?? []).some((m) => m.id === wantGround));
+    const planetId = owner?.id ?? (PLANET_SETUP[wantGround] ? wantGround : null);
+    setTimeout(() => {
+      if (planetId && planetId !== activePlanet?.id) {
+        activePlanet = getPlanet(planetId) ?? activePlanet;
+        if (activePlanet) { buildCard(activePlanet); buildSkyMoons(activePlanet); }
+        scene.selectPlanet(planetId);
+      }
+      // 卫星地表：层级停在近景（1），靠 groundPinned 站住
+      // 行星自己的地表：层级要真的推到那一层，否则主循环会把视图顶回去
+      const isMoon = !!(owner && owner.id !== wantGround);
+      const chain = viewChain(planetId ?? activePlanet?.id);
+      const groundLevel = isMoon ? 1 : Math.max(2, chain.indexOf('ground'));
+      scene.goTo(groundLevel);
+      scene.p = groundLevel;
+      scene.targetP = groundLevel;
+      groundKey = wantGround;
+      groundPinned = isMoon;
+      groundStay = groundLevel;
+      switchView('ground');
+    }, 900);
   }
 
   if (params.get('nocalib') === '1') {
@@ -1290,3 +1745,12 @@ requestAnimationFrame(tick);
     setTimeout(() => switchView('titan'), 1600);
   }
 }
+
+// 开场读文案这几秒，先把手部模型预取进浏览器缓存（省掉首次点击时的一大段等待）
+window.setTimeout(() => {
+  try {
+    const conn = navigator.connection;
+    if (conn && /(^|-)2g$/.test(conn.effectiveType || '')) return;
+    if (!els.intro.classList.contains('gone')) tracker.prefetch();
+  } catch (e) { /* 忽略 */ }
+}, 4000);

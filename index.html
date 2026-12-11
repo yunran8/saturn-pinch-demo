@@ -37,6 +37,9 @@
 
 <!-- 土卫六地表：返回云顶 -->
 <button id="backBtn" class="back-btn" hidden>← 返回云顶</button>
+  <div id="specBadge" class="spec-badge" hidden>
+    <b>推测剖面</b><span>无人到达 · 按内部结构模型示意</span>
+  </div>
 
 <!-- 准星：手掌在画面里的位置 -->
 <div id="reticle" class="reticle off">
@@ -87,6 +90,7 @@
     <canvas id="skel" width="320" height="240"></canvas>
     <div class="cam-off" id="camOff">摄像头未开启</div>
     <div class="cam-tag" id="camTag">—</div>
+    <div class="cam-status" id="camStatus" hidden>正在加载手部模型…</div>
   </div>
   <div class="rows">
     <div class="row hand"><span>姿态</span><b id="gPose">—</b></div>

@@ -106,6 +106,9 @@ body.surface .marks { opacity: 1; }
     radial-gradient(60% 45% at 20% 12%, rgba(60,90,150,0.10), rgba(0,0,0,0) 70%);
 }
 
+/* 地表层是第一人称实景，暗角压太狠会像游戏 HUD，这里放轻 */
+body.ground #vignette { background: none; }
+
 /* ---------- 准星 ---------- */
 .reticle {
   position: fixed; left: 0; top: 0;
@@ -548,6 +551,29 @@ body.surface:not(.top):not(.below):not(.titan) .marks { opacity: 0; }
 }
 .back-btn:hover { color: var(--ink); border-color: var(--gold-dim); }
 
+/* 深处的"推测"标注：必须常驻，不能冒充实拍 */
+.spec-badge {
+  position: fixed;
+  left: clamp(18px, 4vw, 54px);
+  bottom: clamp(74px, 12vh, 104px);
+  z-index: 36;
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 9px 14px;
+  border: 1px solid rgba(240, 201, 135, 0.28);
+  border-left: 2px solid rgba(240, 201, 135, 0.7);
+  border-radius: 8px;
+  background: rgba(8, 10, 18, 0.58);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+.spec-badge[hidden] { display: none; }
+.spec-badge b {
+  font-size: 11px; letter-spacing: 0.18em; color: var(--gold); font-weight: 600;
+}
+.spec-badge span {
+  font-size: 10.5px; letter-spacing: 0.04em; color: rgba(232, 226, 214, 0.55);
+}
+
 /* ---------- 底部提示 ---------- */
 #hintbar {
   position: fixed; left: 50%; bottom: clamp(22px, 5vh, 52px);
@@ -826,3 +852,15 @@ button:disabled { opacity: .45; pointer-events: none; }
 
 /* 鼠标模式下没有摄像头，重新校准没有意义 */
 #panel.mouse #recalibBtn { display: none; }
+
+/* 摄像头已出画、但手部模型还在下载/初始化时的状态条（别让「摄像头未开启」误导人） */
+.cam-status {
+  position: absolute; left: 6px; right: 6px; bottom: 6px;
+  padding: 4px 8px; border-radius: 7px;
+  background: rgba(0, 0, 0, 0.55);
+  font-size: 10px; line-height: 1.4; letter-spacing: .02em;
+  color: var(--gold); text-align: center; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.cam-status.warn { color: #f0a8a8; }
+.cam-tag.live { color: #8fe6c0; border: 1px solid rgba(143, 230, 192, 0.35); }
