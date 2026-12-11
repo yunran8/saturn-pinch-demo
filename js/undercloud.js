@@ -53,12 +53,19 @@ const CEILING_FRAG = /* glsl */ `
     vec2 p = vWorld.xz;
     // 云底纹理：沿 x 拉长的絮（气态星的云底在东西方向上是成层的）
     vec2 q = p * 0.004;
-    float streak = fbm2(q * vec2(0.35, 2.2) + vec2(uTime * 0.006, 0.0));
-    float fine = fbm2(q * vec2(1.4, 6.0) + 7.3);
-    float m = streak * 0.7 + fine * 0.3;
+    // 域扭曲：让絮状边缘不规则，不然会看出"横向条纹 + 逐像素格子"（马赛克感）
+    vec2 warp = vec2(fbm2(q * vec2(0.6, 1.8)), fbm2(q * vec2(0.6, 1.8) + 4.7)) - 0.5;
+    vec2 qw = q + warp * 0.55;
+    float streak = fbm2(qw * vec2(0.35, 2.2) + vec2(uTime * 0.006, 0.0));
+    float fine = fbm2(qw * vec2(1.4, 6.0) + 7.3);
+    float fine2 = fbm2(qw * vec2(4.2, 11.0) + 15.1);
+    float m = streak * 0.58 + fine * 0.30 + fine2 * 0.12;
 
     vec3 col = mix(uBase, uGlow, smoothstep(0.35, 0.85, m) * uDetail);
-    col *= 0.82 + 0.36 * m;
+    col *= 0.78 + 0.44 * m;
+    // 云底有厚有薄：薄的地方透光更亮，厚的地方压暗，形成团块而不是平涂
+    col = mix(col, uGlow * 1.15, smoothstep(0.70, 1.0, fine2) * 0.22);
+    col *= 0.94 + 0.12 * fine2;
 
     // 透光：太阳方位附近明显更亮（阳光穿过上面那层云）
     vec2 dir = normalize(vWorld.xz + vec2(0.001, 0.0));

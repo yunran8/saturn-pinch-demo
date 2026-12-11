@@ -81,6 +81,15 @@ const DECK_FRAG = /* glsl */ `
     float hz = heightAt(p + vec2(0.0, e), b) - h;
     vec3 n = normalize(vec3(-hx * 2.2, 1.0, -hz * 2.2));
 
+    /* 细节层：两层不同尺度的高频絮状结构。
+       之前只有 heightAt 里那一层低频 fbm，云顶看起来像一块块色板（"PPT"感），
+       这里补上更细的丝缕和团块，并让它参与法线，近看才有体积。 */
+    vec2 qf = p / 1000.0;
+    qf.x += uTime * uSpeed * 60.0;
+    float fine = fbm2(qf * vec2(3.6, 8.5) + 3.1);
+    float billow = fbm2(qf * vec2(1.1, 2.4) + 21.7);
+    n = normalize(n + vec3((fine - 0.5) * 0.30, 0.0, (billow - 0.5) * 0.22));
+
     /* 云带颜色：三段色插值，但边缘要"硬"一点 ——
        真实木星的带边界是明显的，软过渡会变成一片沙漠色。 */
     vec3 col = mix(uCa, uCb, smoothstep(0.30, 0.58, b));
@@ -91,6 +100,10 @@ const DECK_FRAG = /* glsl */ `
     col *= 0.86 + 0.34 * (h - 0.5);
     // 云顶受光的那一面更白（云团是有厚度的，不是一块平板）
     col = mix(col, uCc * 1.06, smoothstep(0.72, 1.0, h) * 0.45);
+
+    // 高频细节调制：亮处更白、暗处更沉，模拟云的絮状结构
+    col *= 0.90 + 0.22 * fine;
+    col = mix(col, uCc * 1.02, smoothstep(0.62, 1.0, billow) * 0.22);
 
     /* 风暴斑：一个椭圆形暗斑（木星大红斑 / 海王星大暗斑从云顶往上看的样子）。
        位置固定在世界坐标里，镜头移动时它会跟着"地面"走。 */
