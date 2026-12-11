@@ -194,6 +194,15 @@ export class DeepInterior {
 
     this.camera.position.set(0, 0, 0);
     this._updateCamera();
+
+    /* 知识标注锚点：相机朝 +Z，往前方摆。文案在 planets.js 的 deep.marks 里。 */
+    this.anchorPoints = {
+      top: new THREE.Vector3(0, 620, 1400),
+      mid: new THREE.Vector3(-520, 120, 1200),
+      low: new THREE.Vector3(480, -380, 1500),
+      core: new THREE.Vector3(0, -160, 2200),
+    };
+
     this.resize();
   }
 
@@ -431,8 +440,19 @@ export class DeepInterior {
     }
   }
 
-  project() {
-    return { visible: false, x: 0, y: 0 };
+  /** 深处剖面的知识标注（文案在 planets.js 的 deep.marks 里） */
+  project(key) {
+    this.camera.updateMatrixWorld();
+    const v = this.anchorPoints?.[key];
+    if (!v) return { visible: false, x: 0, y: 0 };
+    const view = v.clone().applyMatrix4(this.camera.matrixWorldInverse);
+    if (view.z > -50) return { visible: false, x: 0, y: 0 };
+    const p = v.clone().project(this.camera);
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const x = (p.x * 0.5 + 0.5) * w;
+    const y = (-p.y * 0.5 + 0.5) * h;
+    return { visible: x > -40 && x < w + 40 && y > -40 && y < h + 40, x, y };
   }
 
   resize() {

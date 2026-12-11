@@ -1126,6 +1126,7 @@ function applyView(next) {
   document.body.classList.toggle('below', next === 'below' || next === 'under');
   document.body.classList.toggle('titan', next === 'titan');
   document.body.classList.toggle('ground', next === 'ground');
+  document.body.classList.toggle('deep', next === 'deep');
   scene.skipRender = next !== 'space';
 
   // "返回"按钮只给支线（土卫六 / 卫星地表）
@@ -1183,7 +1184,7 @@ function applyView(next) {
     if (d) {
       d.resize();
       d.activate();
-      buildMarks([]);
+      buildMarks(activePlanet?.deep?.marks ?? []);
       surface.resize();
     }
     if (els.specBadge) els.specBadge.hidden = false;
@@ -2203,6 +2204,7 @@ function tick(now) {
     if (d) {
       d.look(cur.x, cur.y);
       d.update(dt);
+      updateMarks(d);
     }
   } else if (viewMode === 'under') {
     const u = activeScene();

@@ -529,6 +529,19 @@ export const PLANETS = {
       ],
     },
 
+    /* 深处剖面标注（锚点在 js/deep.js） */
+    deep: {
+      title: '木星 · 深处',
+      en: 'JUPITER INTERIOR',
+      lead: '太阳系最大的行星，内部压力能把氢压成金属。',
+      marks: [
+        { anchor: 'top', label: '云顶', value: '1 巴处 −108 °C' },
+        { anchor: 'mid', label: '氢层', value: '89.8% 氢 · 10.2% 氦' },
+        { anchor: 'low', label: '金属氢', value: '半径的 0.8 以内' },
+        { anchor: 'core', label: '核心', value: '约 10–25 个地球质量（模型估算）' },
+      ],
+    },
+
     source: 'NASA NSSDCA',
     sourceDate: '2024-10',
   },
@@ -670,6 +683,19 @@ export const PLANETS = {
       ],
     },
 
+    /* 深处剖面标注（锚点在 js/deep.js） */
+    deep: {
+      title: '天王星 · 深处',
+      en: 'URANUS INTERIOR',
+      lead: '冰巨星：水、氨、甲烷在高温高压下是流体，不是冰块。',
+      marks: [
+        { anchor: 'top', label: '云顶', value: '甲烷霾 · 1 巴处 −197 °C' },
+        { anchor: 'mid', label: '冰幔', value: '水 / 氨 / 甲烷流体' },
+        { anchor: 'low', label: '深处', value: '压力升高，分子被拆开' },
+        { anchor: 'core', label: '核心', value: '岩石核心 · 不到 1 个地球质量' },
+      ],
+    },
+
     source: 'NASA NSSDCA',
     sourceDate: '2024-10',
   },
@@ -804,6 +830,19 @@ export const PLANETS = {
       ],
     },
 
+    /* 深处剖面标注（锚点在 js/deep.js） */
+    deep: {
+      title: '海王星 · 深处',
+      en: 'NEPTUNE INTERIOR',
+      lead: '它自己发热：辐射出去的能量约为吸收太阳能的 2.6 倍。',
+      marks: [
+        { anchor: 'top', label: '云顶', value: '甲烷冰云 · 1 巴处 −201 °C' },
+        { anchor: 'mid', label: '冰幔', value: '水 / 氨 / 甲烷流体' },
+        { anchor: 'low', label: '深处', value: '内部热源持续加热' },
+        { anchor: 'core', label: '核心', value: '岩石核心 · 约 1 个地球质量' },
+      ],
+    },
+
     source: 'NASA NSSDCA',
     sourceDate: '2024-10',
   },
@@ -862,6 +901,19 @@ export const PLANETS = {
         note: '自转最快的行星之一：一天只有 10 小时 39 分',
       },
     ],
+    /* 深处剖面标注（锚点在 js/deep.js） */
+    deep: {
+      title: '土星 · 深处',
+      en: 'SATURN INTERIOR',
+      lead: '没有地面可以站：往下只有越来越密的氢，直到它变成能导电的金属。',
+      marks: [
+        { anchor: 'top', label: '云顶', value: '氨冰云 · 1–1.5 巴' },
+        { anchor: 'mid', label: '氢层', value: '氢氦流体 · 越深越密' },
+        { anchor: 'low', label: '金属氢', value: '氢被压成导电态' },
+        { anchor: 'core', label: '核心', value: '岩石与冰 · 约 15 个地球质量' },
+      ],
+    },
+
     source: 'NASA NSSDCA',
     sourceDate: '2025-03',
 
