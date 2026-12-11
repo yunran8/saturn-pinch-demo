@@ -1022,6 +1022,8 @@ export class GroundScene {
 
   /** 地表的知识标注锚点（文案在 planets.js 的 ground.marks 里） */
   project(key) {
+    // 相机矩阵在渲染时才更新，这里先算一次，否则首帧会全部判成不可见
+    this.camera.updateMatrixWorld();
     const v = this.anchorPoints?.[key];
     if (!v) return { visible: false, x: 0, y: 0 };
 

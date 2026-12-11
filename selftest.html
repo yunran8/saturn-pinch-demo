@@ -241,6 +241,22 @@ try {
     `得到 ${getPlanet('mars')?.ground?.marks?.length} 条`
   );
 
+  /* 云顶 / 云下也一样：做了就检查条数与字段 */
+  for (const [key, label] of [['cloudTop', '云顶'], ['cloudBelow', '云下']]) {
+    const bad = [];
+    for (const p of PLANET_LIST) {
+      const g = p[key];
+      if (!g) continue;
+      const marks = g.marks ?? [];
+      const ok =
+        marks.length >= 3 &&
+        marks.length <= 5 &&
+        marks.every((m) => m.anchor && m.label && m.value);
+      if (!ok) bad.push(`${p.id}(${marks.length} 条)`);
+    }
+    assert(`25d 已做${label}标注的行星都是 3–5 条且字段齐全`, bad.length === 0, bad.join(' / '));
+  }
+
   const mercury = getPlanet('mercury');
   assert('26 水星资料存在', !!mercury, 'getPlanet("mercury") 返回空');
 

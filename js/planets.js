@@ -64,6 +64,18 @@ export const PLANETS = {
         note: '只有地球的 38%：60 公斤的人站上去约 23 公斤',
       },
     ],
+    ground: {
+      title: '水星 · 地表',
+      en: 'MERCURIAN SURFACE',
+      lead: '这里几乎没有大气：白天能把铅熔化，夜里冷到液氮都凝住。',
+      marks: [
+        { anchor: 'sky', label: '天空', value: '纯黑 · 白天也看得见星' },
+        { anchor: 'haze', label: '日光', value: '太阳大 2.6 倍 · 亮 6.7 倍' },
+        { anchor: 'ground', label: '地表', value: '−173 ~ 427 °C' },
+        { anchor: 'far', label: '远处', value: '卡路里盆地 · 直径 1,550 km' },
+      ],
+    },
+
     source: 'NASA NSSDCA',
     sourceDate: '2024-10',
   },
@@ -124,6 +136,30 @@ export const PLANETS = {
     ],
     // 金星没有卫星（太阳系里只有水星和金星如此）
     moons: [],
+    cloudTop: {
+      title: '金星 · 云顶',
+      en: 'CLOUD TOPS',
+      lead: '云顶是最像地球的一层：气压和温度都接近地面，但云是硫酸做的。',
+      marks: [
+        { anchor: 'sky', label: '天空', value: '橙黄 · 看不见太阳' },
+        { anchor: 'band', label: '云层', value: '硫酸云滴 · 96.5% 二氧化碳' },
+        { anchor: 'sun', label: '高空风', value: '约 100 m/s · 4 天绕一圈' },
+        { anchor: 'low', label: '下方', value: '464 °C · 92 巴' },
+      ],
+    },
+
+    cloudBelow: {
+      title: '金星 · 云下',
+      en: 'UNDER THE CLOUDS',
+      lead: '穿下去就没有任何像地球的地方了：92 个大气压、464 摄氏度。',
+      marks: [
+        { anchor: 'ceiling', label: '头顶', value: '硫酸云底 · 橙光' },
+        { anchor: 'deep', label: '下方', value: '92 巴 · 464 °C' },
+        { anchor: 'flash', label: '风', value: '近地面不到 1 m/s' },
+        { anchor: 'far', label: '地表', value: '约 90% 是火山岩平原' },
+      ],
+    },
+
     source: 'NASA NSSDCA',
     sourceDate: '2024-10',
   },
@@ -206,6 +242,30 @@ export const PLANETS = {
         ],
       },
     ],
+    ground: {
+      title: '地球 · 地表',
+      en: 'EARTH SURFACE',
+      lead: '太阳系里唯一表面有液态水海洋的行星，也是唯一有生命的地方。',
+      marks: [
+        { anchor: 'sky', label: '天空', value: '蓝色 · 瑞利散射' },
+        { anchor: 'haze', label: '大气', value: '78% 氮 · 21% 氧' },
+        { anchor: 'ground', label: '地表', value: '平均 15 °C · 液态水' },
+        { anchor: 'far', label: '远处', value: '海洋覆盖 71%' },
+      ],
+    },
+
+    cloudTop: {
+      title: '地球 · 云顶',
+      en: 'CLOUD TOPS',
+      lead: '云是水汽凝结成的：从太空看，云层大约遮住地表的三分之二。',
+      marks: [
+        { anchor: 'sky', label: '天空', value: '蓝 · 有卷云和积云' },
+        { anchor: 'band', label: '云层', value: '水汽凝结 · 覆盖约 67%' },
+        { anchor: 'sun', label: '光', value: '太阳光穿过大气被散开' },
+        { anchor: 'low', label: '下方', value: '地表 15 °C · 71% 是海' },
+      ],
+    },
+
     source: 'NASA NSSDCA',
     sourceDate: '2024-10',
   },
@@ -445,6 +505,30 @@ export const PLANETS = {
         ],
       },
     ],
+    cloudTop: {
+      title: '木星 · 云顶',
+      en: 'CLOUD TOPS',
+      lead: '你脚下没有地面：云带是氨冰晶，风一直沿东西方向吹。',
+      marks: [
+        { anchor: 'sky', label: '天空', value: '米黄 · 氨冰晶反射' },
+        { anchor: 'band', label: '云带', value: '风速约 150 m/s · 东西向' },
+        { anchor: 'sun', label: '温度', value: '1 巴处 −108 °C' },
+        { anchor: 'low', label: '大红斑', value: '约 1.6 万 km 宽' },
+      ],
+    },
+
+    cloudBelow: {
+      title: '木星 · 云下',
+      en: 'UNDER THE CLOUDS',
+      lead: '往下不是岩石，是越来越密的氢；到深处，氢被压成能导电的金属。',
+      marks: [
+        { anchor: 'ceiling', label: '头顶', value: '氨冰云底' },
+        { anchor: 'deep', label: '深处', value: '氢逐渐变成金属氢' },
+        { anchor: 'flash', label: '闪电', value: '旅行者 / 伽利略记录到' },
+        { anchor: 'far', label: '底部', value: '压力超过 1,000 巴' },
+      ],
+    },
+
     source: 'NASA NSSDCA',
     sourceDate: '2024-10',
   },
@@ -562,6 +646,30 @@ export const PLANETS = {
         ],
       },
     ],
+    cloudTop: {
+      title: '天王星 · 云顶',
+      en: 'CLOUD TOPS',
+      lead: '淡淡的青色来自甲烷：它吸收红光，把剩下的蓝绿反回来。',
+      marks: [
+        { anchor: 'sky', label: '天空', value: '淡青 · 甲烷吸红光' },
+        { anchor: 'band', label: '云带', value: '几乎没有特征的霾层' },
+        { anchor: 'sun', label: '温度', value: '1 巴处 −197 °C' },
+        { anchor: 'low', label: '自转', value: '倾角 97.8° · 躺着转' },
+      ],
+    },
+
+    cloudBelow: {
+      title: '天王星 · 云下',
+      en: 'UNDER THE CLOUDS',
+      lead: '冰巨星的意思不是全是冰：水、氨、甲烷的高温高压流体占了大半。',
+      marks: [
+        { anchor: 'ceiling', label: '头顶', value: '甲烷冰晶云底' },
+        { anchor: 'deep', label: '深处', value: '水、氨、甲烷的冰幔' },
+        { anchor: 'flash', label: '闪电', value: '至今没有直接观测到' },
+        { anchor: 'far', label: '底部', value: '没有固体表面' },
+      ],
+    },
+
     source: 'NASA NSSDCA',
     sourceDate: '2024-10',
   },
@@ -672,6 +780,30 @@ export const PLANETS = {
         ],
       },
     ],
+    cloudTop: {
+      title: '海王星 · 云顶',
+      en: 'CLOUD TOPS',
+      lead: '太阳系风速纪录保持者：云顶的风最快到 580 米每秒。',
+      marks: [
+        { anchor: 'sky', label: '天空', value: '深蓝 · 甲烷吸红光' },
+        { anchor: 'band', label: '云带', value: '最高 580 m/s · 太阳系最快' },
+        { anchor: 'sun', label: '温度', value: '1 巴处 −201 °C' },
+        { anchor: 'low', label: '风暴', value: '大暗斑 · 1989 年拍到' },
+      ],
+    },
+
+    cloudBelow: {
+      title: '海王星 · 云下',
+      en: 'UNDER THE CLOUDS',
+      lead: '它离太阳最远，却比天王星热：内部有热源，辐射出去的能量比收到的多。',
+      marks: [
+        { anchor: 'ceiling', label: '头顶', value: '甲烷冰云底' },
+        { anchor: 'deep', label: '深处', value: '内部热源 · 辐射是吸收的 2.6 倍' },
+        { anchor: 'flash', label: '风', value: '高纬度 400 m/s 以上' },
+        { anchor: 'far', label: '底部', value: '没有固体表面' },
+      ],
+    },
+
     source: 'NASA NSSDCA',
     sourceDate: '2024-10',
   },

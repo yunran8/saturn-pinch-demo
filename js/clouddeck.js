@@ -202,7 +202,35 @@ export class CloudDeck {
 
     this.camera.position.set(0, cfg.eyeHeight ?? 6000, 0);
     this._updateCamera();
+
+    /* 知识标注锚点：相机朝 +Z，往前方摆。文案在 planets.js 的 cloudTop.marks 里。 */
+    this.anchorPoints = {
+      sky: new THREE.Vector3(0, (cfg.eyeHeight ?? 6000) + 6500, 24000),
+      band: new THREE.Vector3(5200, (cfg.eyeHeight ?? 6000) - 2600, 20000),
+      sun: new THREE.Vector3(-7000, (cfg.eyeHeight ?? 6000) + 900, 22000),
+      low: new THREE.Vector3(-2600, (cfg.eyeHeight ?? 6000) - 1500, 12000),
+    };
+
     this.resize();
+  }
+
+  /** 云顶的知识标注锚点（文案在 planets.js 的 cloudTop.marks 里） */
+  project(key) {
+    // 相机矩阵在渲染时才更新，这里先算一次，否则首帧会全部判成不可见
+    this.camera.updateMatrixWorld();
+    const v = this.anchorPoints?.[key];
+    if (!v) return { visible: false, x: 0, y: 0 };
+
+    const view = v.clone().applyMatrix4(this.camera.matrixWorldInverse);
+    if (view.z > -50) return { visible: false, x: 0, y: 0 };
+
+    const p = v.clone().project(this.camera);
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const x = (p.x * 0.5 + 0.5) * w;
+    const y = (-p.y * 0.5 + 0.5) * h;
+    const visible = x > -40 && x < w + 40 && y > -40 && y < h + 40;
+    return { visible, x, y };
   }
 
   _buildSky() {
@@ -382,11 +410,6 @@ export class CloudDeck {
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.scene, this.camera);
     }
-  }
-
-  /** 这一层没有挂在天上的标注点（main.js 的投影会先问一下） */
-  project() {
-    return { visible: false, x: 0, y: 0 };
   }
 
   resize() {

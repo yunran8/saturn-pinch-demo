@@ -125,7 +125,35 @@ export class UnderCloud {
 
     this.camera.position.set(0, 0, 0);
     this._updateCamera();
+
+    /* 知识标注锚点：相机朝 +Z，往前方摆。文案在 planets.js 的 cloudBelow.marks 里。 */
+    this.anchorPoints = {
+      ceiling: new THREE.Vector3(0, 520, 1800),
+      deep: new THREE.Vector3(-300, -110, 1500),
+      flash: new THREE.Vector3(620, 40, 2000),
+      far: new THREE.Vector3(0, 240, 2600),
+    };
+
     this.resize();
+  }
+
+  /** 云下的知识标注锚点（文案在 planets.js 的 cloudBelow.marks 里） */
+  project(key) {
+    // 相机矩阵在渲染时才更新，这里先算一次，否则首帧会全部判成不可见
+    this.camera.updateMatrixWorld();
+    const v = this.anchorPoints?.[key];
+    if (!v) return { visible: false, x: 0, y: 0 };
+
+    const view = v.clone().applyMatrix4(this.camera.matrixWorldInverse);
+    if (view.z > -20) return { visible: false, x: 0, y: 0 };
+
+    const p = v.clone().project(this.camera);
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const x = (p.x * 0.5 + 0.5) * w;
+    const y = (-p.y * 0.5 + 0.5) * h;
+    const visible = x > -40 && x < w + 40 && y > -40 && y < h + 40;
+    return { visible, x, y };
   }
 
   _buildAbyss() {
@@ -271,11 +299,6 @@ export class UnderCloud {
 
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.scene, this.camera);
-  }
-
-  /** 这一层没有挂在天上的标注点（main.js 的投影会先问一下） */
-  project() {
-    return { visible: false, x: 0, y: 0 };
   }
 
   resize() {

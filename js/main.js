@@ -1158,24 +1158,24 @@ function applyView(next) {
     if (isSaturn) {
       clouds.resize();
       clouds.activate();
-      buildMarks(cardPlanet?.surface?.marks ?? []);
+      buildMarks(activePlanet?.surface?.marks ?? []);
     } else if (CLOUD_CFG[activePlanet?.id]) {
       const d = getCloudDeck(activePlanet.id);
       d.resize();
       d.activate();
-      buildMarks([]);
+      buildMarks(activePlanet?.cloudTop?.marks ?? []);
       surface.resize(); // 云顶和近景共用画布，尺寸要一致
     }
   } else if (next === 'below') {
     below.resize();
     below.activate();
-    buildMarks(cardPlanet?.below?.marks ?? []);
+    buildMarks(activePlanet?.below?.marks ?? []);
   } else if (next === 'under') {
     if (UNDER_CFG[activePlanet?.id]) {
       const u = getUnderCloud(activePlanet.id);
       u.resize();
       u.activate();
-      buildMarks([]);
+      buildMarks(activePlanet?.cloudBelow?.marks ?? []);
       surface.resize();
     }
   } else if (next === 'deep') {
@@ -2184,7 +2184,7 @@ function tick(now) {
       if (hoverMoon || overMoon) sc.holdLook();
       else sc.look(cur.x, cur.y);
       sc.update(dt);
-      if (isSaturn) updateMarks(clouds);
+      updateMarks(sc);
       updateSkyMoons(px, py);
     }
   } else if (viewMode === 'below') {
@@ -2209,6 +2209,7 @@ function tick(now) {
     if (u) {
       u.look(cur.x, cur.y);
       u.update(dt);
+      updateMarks(u);
     }
   } else if (viewMode === 'ground') {
     const g = activeScene();
