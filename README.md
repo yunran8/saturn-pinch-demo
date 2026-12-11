@@ -579,7 +579,7 @@ preview-*.png       实测截图
 | `?auto=hand` | 跳过开场，直接连摄像头（没校准会走校准流程） |
 | `?level=1` / `?level=2` / `?level=3` | 直接跳到选中 / 云顶 / 云下状态 |
 | `?planet=earth` | 直接进某颗行星的近景（mercury / venus / earth / mars / jupiter / uranus / neptune，配合 `?auto=mouse`） |
-| `?planet=venus&level=2` | 直接跳到那颗行星的第 2 层（1 近景 / 2 云顶或地表 / 3 最里层） |
+| `?planet=venus&level=2` | 直接跳到那颗行星的第 N 层（1 近景 / 2 云顶或地表 / 3 云下 / 4 深处，气态行星才有 3 和 4） |
 | `?ground=io` | 直接进某颗卫星 / 行星的地表（moon / io / europa / triton / mars / mercury / earth） |
 | `?moon=titan` | 直接进土卫六地表（配合 `?auto=mouse` 用） |
 | `?nocalib=1` | 不弹校准（仅用于截图） |

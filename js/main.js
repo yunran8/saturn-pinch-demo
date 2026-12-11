@@ -795,11 +795,32 @@ function gestureAction(pose) {
     if (calibrating || !tracker.calib) return;
     if (now < cmdLockUntil) return;
     if (armed && now - armedAt > ARM_MS) armed = false;
+    const chain = viewChain(activePlanet?.id);
+    const hasNext = scene.settledLevel < chain.length - 1;
+    const nextName = LAYER_LABEL[chain[scene.settledLevel + 1]] ?? '下一层';
+
     if (pose === 'pinch') {
       armed = true;
       armedAt = now;
       cmdLockUntil = now + 400;
-      toast('已解锁：五指聚拢保持 = 退回上一层', 2200);
+      toast(
+        hasNext
+          ? '已解锁：张开 = 进入' + nextName + '，聚拢保持 = 退回'
+          : '已解锁：五指聚拢保持 = 退回上一层',
+        2200
+      );
+      return;
+    }
+    /* 这里原来只有 pinch / fist，缺了 open ——
+       提示写着"张开 = 继续往下"，代码里却没这个分支，所以怎么张都没反应。 */
+    if (pose === 'open' && armed) {
+      armed = false;
+      cmdLockUntil = now + 700;
+      if (hasNext && doOpen()) {
+        toast('进入' + (activePlanet?.name ?? '') + ' · ' + nextName, 1400);
+      } else {
+        toast('已经是最后一层了：聚拢保持 = 退回', 1800);
+      }
       return;
     }
     if (pose === 'fist' && armed) {
@@ -1035,8 +1056,11 @@ window.addEventListener('pointerdown', (e) => {
   }
   // 云下 / 行星地表：点空白 = 退回（和近景的"点星球才进去"区分开）
   if (viewMode === 'under' || viewMode === 'deep') {
-    doBack();
-    return;
+    const chain = viewChain(activePlanet?.id);
+    const lv = scene.settledLevel;
+    // 云下还有"深处"时，点空白也是往下走；到底了才退回
+    if (lv < chain.length - 1) doOpen();
+    else doBack();
   }
   if (viewMode === 'ground') {
     if (groundPinned) {
@@ -1554,7 +1578,10 @@ function tick(now) {
       const nextName = LAYER_LABEL[viewChain(activePlanet?.id)[2]] ?? '下一层';
       setHint(armed ? '张开 / 点星球 = 进入' + nextName + '　｜　聚拢保持 = 退回' : '准星压在星球上捏合 = 进入' + nextName);
     }
-    else if (lv < hMax) setHint(armed ? '张开 = 继续往下　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁');
+    else if (lv < hMax) {
+      const nn = LAYER_LABEL[viewChain(activePlanet?.id)[lv + 1]] ?? '下一层';
+      setHint(armed ? '张开 = 进入' + nn + '　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁');
+    }
     else setHint(armed ? '移动手掌 = 环视　｜　五指聚拢保持 = 退回' : '先捏合一下 → 解锁退回（移动手掌可环视）');
   } else {
     const hChainM = viewChain(activePlanet?.id);
@@ -1572,7 +1599,10 @@ function tick(now) {
       const nextName = LAYER_LABEL[viewChain(activePlanet?.id)[2]] ?? '下一层';
       setHint('点星球 = 进入' + nextName + '　｜　点卫星名 = 查看卫星　｜　右键 / Esc = 退回');
     }
-    else if (lv < hMax) setHint('点空白 = 继续往下　｜　右键 / Esc = 退回');
+    else if (lv < hMax) {
+      const nn = LAYER_LABEL[viewChain(activePlanet?.id)[lv + 1]] ?? '下一层';
+      setHint('点空白 = 进入' + nn + '　｜　右键 / Esc = 退回');
+    }
     else setHint('移动准星 = 环视　｜　点击 / 右键 / Esc = 退回');
   }
   els.hintbar.classList.toggle('hot', overPlanet || armed);
