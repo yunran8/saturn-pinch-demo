@@ -336,6 +336,25 @@ const FRAG = /* glsl */ `
   uniform float uBandAmt;   // 冰巨星：影像太平时补一层纬向带纹
   uniform float uSpotAmt;   // 海王星大暗斑
   uniform vec3 uSpotDir;
+  uniform float uStreakAmt; // 金星：云顶的 Y 形暗纹（紫外线影像里才明显）
+
+  float h21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float vn2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x),
+               mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+  float fbm2(vec2 p) {
+    float s = 0.0, a = 0.5;
+    mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+    for (int i = 0; i < 4; i++) { s += a * vn2(p); p = rot * p * 2.03; a *= 0.5; }
+    return s;
+  }
 
   void main() {
     vec3 n = normalize(vNormal);
@@ -358,6 +377,22 @@ const FRAG = /* glsl */ `
       float dd = distance(normalize(vNormal), normalize(uSpotDir));
       float oval = smoothstep(0.34, 0.20, dd);
       albedo = mix(albedo, albedo * vec3(0.42, 0.55, 0.92), oval * uSpotAmt);
+    }
+
+    /* 金星：可见光下云顶几乎是均匀的硫酸云，照片本来就"平"。
+       但紫外线影像里有一大片 Y 形暗纹（日本拂晓号拍得最清楚），
+       这里按经纬画一层，让它不像一块塑料。 */
+    if (uStreakAmt > 0.001) {
+      vec3 nl = normalize(vNormal);
+      float lon0 = atan(nl.z, nl.x);
+      float lat1 = asin(clamp(nl.y, -1.0, 1.0));
+      float swirl = fbm2(vec2(lon0 * 1.6 + lat1 * 1.2, lat1 * 5.0 + 3.0));
+      float y1 = fbm2(vec2(lon0 * 3.2 - lat1 * 2.0, lat1 * 12.0));
+      float streak = (swirl - 0.5) * 0.6 + (y1 - 0.5) * 0.4;
+      albedo *= 1.0 + streak * uStreakAmt * 0.30;
+      // 极区略暗（金星极冠的霾）
+      float pole = smoothstep(0.72, 1.0, abs(nl.y));
+      albedo *= 1.0 - pole * 0.10 * uStreakAmt;
     }
 
     vec3 V = normalize(cameraPosition - vWorld);
@@ -730,6 +765,7 @@ export class PlanetCloseup {
         uBandAmt: { value: 0 },
         uSpotAmt: { value: 0 },
         uSpotDir: { value: new THREE.Vector3(0.3, -0.18, 0.94) },
+        uStreakAmt: { value: 0 },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -952,6 +988,7 @@ export class PlanetCloseup {
     // 冰巨星的影像太"平"，按行星补带纹；海王星再加一只大暗斑
     u.uBandAmt.value = setup.bandAmt ?? (id === 'neptune' || id === 'uranus' ? 0.6 : 0);
     u.uSpotAmt.value = setup.spotAmt ?? (id === 'neptune' ? 0.9 : 0);
+    u.uStreakAmt.value = setup.streakAmt ?? (id === 'venus' ? 1.0 : 0);
     {
       const saz = setup.camAz + 0.30;
       u.uSpotDir.value.set(Math.sin(saz), -0.16, Math.cos(saz)).normalize();
