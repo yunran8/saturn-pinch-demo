@@ -932,7 +932,8 @@ export class SurfaceScene {
     this.quality = q;
     let dirty = false;
 
-    const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, q.pixelRatio, 1.5));
+    // 上限放到 2.0：以前压到 1.5，2x 屏上等于先缩再放大，画面会发软
+    const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, q.pixelRatio, 2.0));
     if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.001) {
       this.renderer.setPixelRatio(pr);
       dirty = true;

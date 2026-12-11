@@ -106,6 +106,9 @@ body.surface .marks { opacity: 1; }
     radial-gradient(60% 45% at 20% 12%, rgba(60,90,150,0.10), rgba(0,0,0,0) 70%);
 }
 
+/* 地表层是第一人称实景，暗角压太狠会像游戏 HUD，这里放轻 */
+body.ground #vignette { background: none; }
+
 /* ---------- 准星 ---------- */
 .reticle {
   position: fixed; left: 0; top: 0;

@@ -1,16 +1,24 @@
 import * as THREE from 'three';
+import { getDetailMaps } from './ground-detail.js';
 
 /* ============================================================
    地表（第一人称）—— 通用版
 
-   土卫六那层（js/titan.js）是给土卫六写死的。这里抽成"配置驱动"：
-     · 地形类型：craters（撞击坑平原）/ dunes（沙丘）/ ice（冰面裂隙）/
-       sulfur（硫磺平原 + 喷发柱）/ coast（海岸）/ basalt（玄武岩台地）
-     · 天空：天顶色 → 地平线色、太阳高度与颜色、远处的山脊剪影
-     · 天空里的天体：母行星或月球（木星挂在木卫二的天空、土星挂在土卫六的天空）
-     · 雾：把地面接到地平线上，避免露出平面的边
+   土星那层（js/clouds.js）是"站在云上"；这一层是"站在地上"：
+     · 地形类型：craters（撞击坑）/ dunes（沙丘）/ ice（冰原）/ sulfur（硫磺）/
+       coast（海岸）/ basalt（玄武岩台地）
+     · 地面细节靠一张可平铺的「法线 + 颗粒反照率」贴图（js/ground-detail.js）
+       在两个尺度上叠加，近处有砾石和沙纹，远处被 mipmap 与雾收掉
+     · 石头是真的网格（InstancedMesh）：碎石 / 石块 / 巨石三层，落在同一套光照里
+     · 远处是**台地网格**（有断崖和层次），不是画在天空里的一条剪影
+     · 天空：天顶→地平线渐变、很小的太阳、地平线附近的尘霾
 
-   单位是米，机位高度 1.7 m（人眼高度），所以远景靠雾和剪影撑住。
+   ── 上一版为什么难看（记下来免得再犯） ─────────────────
+   1) 法线用 160 米步长做差分 → 所有小于 160 米的起伏在法线里根本不存在，
+      地面就成了一片光滑的橙色。
+   2) 石头生成写好了但调用被删掉，所以一颗石头都没有。
+   3) 太阳用 pow(cosA,3000)*30，盘面半径约 1.2°，是一坨大白斑。
+   现在：细节走贴图（带 mipmap），石头是网格，太阳按真实视直径给。
    ============================================================ */
 
 const NOISE_GLSL = /* glsl */ `
@@ -38,6 +46,8 @@ const NOISE_GLSL = /* glsl */ `
   }
 `;
 
+/* ---------------- 天空 ---------------- */
+
 const SKY_VERT = /* glsl */ `
   varying vec3 vDir;
   void main() {
@@ -50,48 +60,60 @@ const SKY_FRAG = /* glsl */ `
   precision highp float;
   varying vec3 vDir;
   uniform vec3 uZenith, uHorizon, uSunCol, uSunDir, uRidgeCol;
-  uniform float uSunGlow, uRidge, uRidgeH, uStars, uHazeBand;
+  uniform float uSunGlow, uRidge, uRidgeH, uStars, uHazeBand, uSunSize;
 
   ${NOISE_GLSL}
 
   void main() {
     vec3 d = normalize(vDir);
     float up = clamp(d.y, -1.0, 1.0);
-    vec3 col = mix(uHorizon, uZenith, pow(clamp(up, 0.0, 1.0), 0.62));
 
-    // 太阳：一个很小很硬的盘 + 柔光（地表看到的就是这样）
+    /* 天空：地平线附近被尘霾抬亮，往上是天顶色。
+       火星的天不是蓝的——是黄褐到灰白的渐变。 */
+    float t = pow(clamp(up, 0.0, 1.0), 0.55);
+    vec3 col = mix(uHorizon, uZenith, t);
+
+    // 地平线一带的亮带（阳伞散射，真实照片里最亮的就是这一圈）
+    col += uHorizon * exp(-pow(up * 9.0, 2.0)) * 0.22;
+
+    /* 太阳：按真实视直径给一个小而硬的盘。
+       pow(cosA, K) 的半高全宽 ≈ 2*sqrt(ln2/K) 弧度；
+       uSunSize ≈ 0.0035 rad（0.2°）时 K ≈ 1.1e5。 */
     vec3 L = normalize(uSunDir);
     float cosA = max(dot(d, L), 0.0);
-    col += uSunCol * pow(cosA, 3000.0) * 30.0;
-    col += uSunCol * pow(cosA, 60.0) * 0.30 * uSunGlow;
-    col += uSunCol * pow(cosA, 6.0) * 0.06 * uSunGlow;
+    float K = 2.2 / max(uSunSize * uSunSize, 1e-8);
+    col += uSunCol * pow(cosA, K) * 6.0;               // 盘面本体
+    col += uSunCol * pow(cosA, 2200.0) * 0.55 * uSunGlow; // 紧贴盘面的辉光
+    col += uSunCol * pow(cosA, 120.0) * 0.10 * uSunGlow;  // 一圈很淡的散射
+    col += uSunCol * pow(cosA, 12.0) * 0.03 * uSunGlow;
 
-    // 远处的山脊剪影：一条随方位起伏的暗边（奥林匹斯山 / 环形山壁 / 火山锥）
-    if (uRidge > 0.001 && up < 0.12) {
+    /* 远处的山脊：多八度 + 硬边，看起来像台地断面而不是一条波浪线 */
+    if (uRidge > 0.001 && up < 0.16) {
       float az = atan(d.z, d.x);
-      float h = uRidgeH * (0.55 + 0.45 * fbm2(vec2(az * 2.6, 7.7)));
+      float h = uRidgeH * (0.30 + 0.70 * fbm2(vec2(az * 3.4, 7.7)));
+      h += uRidgeH * 0.16 * ridged(vec2(az * 11.0, 2.3)) * uRidge;
       h *= uRidge;
       if (d.y < h) {
-        float k = smoothstep(h - 0.004, h + 0.012, d.y);
-        col = mix(uRidgeCol, col, k);
+        // 断面上的层理：竖向明暗交替
+        float strata = 0.82 + 0.18 * sin(d.y * 900.0 + az * 4.0);
+        float k = smoothstep(h - 0.0035, h + 0.010, d.y);
+        col = mix(uRidgeCol * strata, col, k);
       }
     }
 
-    // 高空星（火星/月球这种大气极薄的地方白天也能看到几颗亮星）
     if (uStars > 0.001 && up > 0.02) {
       vec3 q = floor(d * 240.0);
       float r = h21(q.xy + q.z);
       col += vec3(0.9, 0.94, 1.0) * step(0.996, r) * uStars;
     }
 
-    // 地平线附近的一层霾
-    col += uHorizon * exp(-pow(up * 14.0, 2.0)) * uHazeBand;
-
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
+
+/* ---------------- 地面 ---------------- */
 
 const GROUND_VERT = /* glsl */ `
   varying vec3 vWorld;
@@ -105,108 +127,136 @@ const GROUND_VERT = /* glsl */ `
 const GROUND_FRAG = /* glsl */ `
   precision highp float;
   varying vec3 vWorld;
+
   uniform vec3 uSunDir, uSunCol, uFogCol;
-  uniform vec3 uCa, uCb, uCc;
-  uniform float uType;   // 0 craters 1 dunes 2 ice 3 sulfur 4 coast 5 basalt
-  uniform float uRough;  // 起伏强度
+  uniform vec3 uCa, uCb, uCc, uCd;
+  uniform float uType;        // 0 craters 1 dunes 2 ice 3 sulfur 4 coast 5 basalt
+  uniform float uRough;
   uniform float uTime;
   uniform float uFogDensity;
+  uniform sampler2D uDetailNrm;
+  uniform sampler2D uDetailAlb;
+  uniform float uDetailBump;
+  uniform float uDetailTile;  // 一层细节贴图覆盖多少米
+  uniform float uMacroAmp;    // 近处缓坡幅度（米）
+  uniform float uAmbient;     // 天空补光强度
+  uniform float uSunPow;      // 直射强度
 
   ${NOISE_GLSL}
 
-  float terrain(vec2 p, out float rockMask, out float waterMask) {
-    rockMask = 0.0;
-    waterMask = 0.0;
-    vec2 q = p * 0.012;
-
+  /* 近处的缓坡（米级到十米级）：只负责让地面不是一块玻璃板，
+     几十米以上的山丘交给真实网格（见 _buildGround），这里不再算。 */
+  float undulation(vec2 p) {
+    vec2 q = p * 0.03;
+    float s = (fbm2(q) - 0.5) * 1.35;
     if (uType < 0.5) {
-      /* 撞击坑平原：大缓坡 + 三个尺度的"环形坑"
-         坑 = 圆心附近的碗 + 坑缘的一圈隆起。用 ridged 噪声取阈值来近似，
-         比纯噪声更像坑，又不用在着色器里枚举几千个坑。 */
-      float big = fbm2(q * 0.35) - 0.5;
-      float grain = fbm2(q * 22.0 + 5.0) - 0.5;   // 约 4 米的颗粒感
-      float c1 = ridged(q * 3.0 + 3.1);    // 约 170 米的坑
-      float c2 = ridged(q * 9.0 + 9.7);    // 约 58 米
-      float c3 = ridged(q * 26.0 + 21.3);  // 约 20 米
-      float rings = smoothstep(0.62, 0.78, c1) * 0.55
-                  + smoothstep(0.66, 0.8, c2) * 0.30
-                  + smoothstep(0.7, 0.84, c3) * 0.12;
-      rockMask = rings;
-      return big * 0.9 + rings * 0.6 - (1.0 - rings) * 0.18 + grain * 0.12;
+      // 撞击坑：叠两级小坑缘
+      s += (ridged(q * 1.8 + 3.1) - 0.5) * 0.5;
     } else if (uType < 1.5) {
-      // 沙丘：一条条平行的长脊 + 风纹
-      float warp = fbm2(q * 0.5 + 2.0) - 0.5;
-      float dune = sin((q.x + warp * 1.6) * 26.0);
-      float ripple = sin(q.x * 150.0 + fbm2(q * 6.0) * 4.0) * 0.05;
-      rockMask = smoothstep(0.62, 0.8, fbm2(q * 3.0 + 9.0));
-      return dune * 0.55 + fbm2(q * 1.4) * 0.5 + ripple + (fbm2(q * 34.0) - 0.5) * 0.08;
+      // 沙丘：一个方向的缓脊
+      s += sin((q.y + (fbm2(q * 0.5) - 0.5) * 2.0) * 4.0) * 0.28;
     } else if (uType < 2.5) {
-      // 冰面：大块平板 + 深色裂隙（木卫二/海卫一）
-      float plate = fbm2(q * 0.9 + 5.0);
-      float cracks = 1.0 - smoothstep(0.0, 0.06, abs(fbm2(q * 2.4 + 13.0) - 0.5));
-      rockMask = cracks;
-      return plate * 0.35 - cracks * 0.25 + (fbm2(q * 30.0) - 0.5) * 0.06;
+      s += (ridged(q * 1.2 + 5.0) - 0.5) * 0.35;
     } else if (uType < 3.5) {
-      // 硫磺平原：大片斑块 + 暗色火山口
-      float splat = fbm2(q * 1.6);
-      float vents = smoothstep(0.72, 0.86, fbm2(q * 2.8 + 21.0));
-      rockMask = vents;
-      return splat * 0.7 + vents * 0.4 + fbm2(q * 12.0) * 0.06 + (fbm2(q * 40.0) - 0.5) * 0.07;
-    } else if (uType < 4.5) {
-      // 海岸：低频噪声当陆海分界，海面压平
-      float land = fbm2(q * 1.6 + 4.0) * 0.65 + fbm2(q * 5.0 + 9.0) * 0.35;
-      float shore = smoothstep(0.6, 0.645, land);
-      waterMask = 1.0 - shore;
-      rockMask = smoothstep(0.7, 0.9, fbm2(q * 3.1 + 7.0)) * shore;
-      return mix(-0.25, land * 1.2, shore);
+      s += (fbm2(q * 2.2 + 21.0) - 0.5) * 0.5;
     }
-    // 玄武岩台地：板块 + 裂缝（金星地面）
-    float slab = fbm2(q * 0.8 + 31.0);
-    float crack = 1.0 - smoothstep(0.0, 0.05, abs(fbm2(q * 2.0 + 3.0) - 0.5));
-    rockMask = crack;
-    return slab * 0.6 - crack * 0.3 + (fbm2(q * 28.0) - 0.5) * 0.06;
+    return s * uMacroAmp * 0.18;
+  }
+
+  /** 两个尺度采样细节法线，叠加成世界空间扰动 */
+  /* 三个尺度叠：厘米级砂砾 / 十厘米级碎石 / 米级起伏。
+     只用一层会因为贴图重复，看起来像"壁纸"。 */
+  vec3 detailNormal(vec2 p) {
+    vec3 n1 = texture2D(uDetailNrm, p / uDetailTile).xyz * 2.0 - 1.0;
+    vec3 n2 = texture2D(uDetailNrm, p / (uDetailTile * 3.7) + vec2(0.37, 0.71)).xyz * 2.0 - 1.0;
+    vec3 n3 = texture2D(uDetailNrm, p / (uDetailTile * 13.0) + vec2(0.63, 0.21)).xyz * 2.0 - 1.0;
+    return n1 * 0.55 + n2 * 0.5 + n3 * 0.42;
   }
 
   void main() {
     vec2 p = vWorld.xz;
-    float rockMask, waterMask;
-    float h = terrain(p, rockMask, waterMask);
-
-    float e = 160.0;
-    float r2, w2;
-    float hx = terrain(p + vec2(e, 0.0), r2, w2) - h;
-    float hz = terrain(p + vec2(0.0, e), r2, w2) - h;
-    // 距离越远，法线越平（否则地平线一带会出现一圈"亮条纹"的摩尔纹）
-    float distN = length(vWorld - cameraPosition);
-    float relief = uRough / (1.0 + distN * 0.0012);
-    vec3 n = normalize(vec3(-hx * relief, 1.0, -hz * relief));
-
-    // 基色
-    vec3 col = mix(uCa, uCb, smoothstep(-0.3, 0.6, h));
-    col = mix(col, uCc, rockMask * 0.8);
     vec3 V = normalize(cameraPosition - vWorld);
     vec3 L = normalize(uSunDir);
+    float dist = length(vWorld - cameraPosition);
 
-    float spec = 0.0;
-    if (waterMask > 0.5) {
-      // 海面：深蓝 → 近岸浅一点，加一层细波和高光
-      float wob = fbm2(p * 0.9 + vWorld.xz * 0.002 + uTime * 0.05);
-      vec3 wn = normalize(vec3((wob - 0.5) * 0.35, 1.0, (wob - 0.5) * 0.35));
-      n = wn;
-      col = mix(uCa * 0.30, uCa * 0.55, smoothstep(0.0, 0.5, wob));
-      vec3 H = normalize(L + V);
-      spec = pow(max(dot(wn, H), 0.0), 120.0) * 0.9 + pow(max(dot(wn, H), 0.0), 12.0) * 0.08;
+    /* 法线分三层：
+       1) 几何法线（远处已由网格顶点给出，近处是平的）
+       2) 近处缓坡（米级）
+       3) 细节贴图（厘米级，近处最强） */
+    float h0 = undulation(p);
+    float e = 3.0;
+    float hx = undulation(p + vec2(e, 0.0)) - h0;
+    float hz = undulation(p + vec2(0.0, e)) - h0;
+    vec3 nBase = normalize(vec3(-hx * 1.6, 1.0, -hz * 1.6));
+
+    float detailFade = 1.0 / (1.0 + dist * 0.055);
+    vec3 dN = detailNormal(p) * uDetailBump * detailFade;
+    vec3 n = normalize(nBase + vec3(dN.x, 0.0, dN.y));
+
+    /* 海岸：先用低频噪声划出陆海分界（几百米尺度），水面压平 + 单算反射。
+       没有这一步的话，海岸层会变成一大片"水彩糊"。 */
+    float water = 0.0;
+    if (uType > 3.5 && uType < 4.5) {
+      // 特征尺度 ~150 m：站在岸边能看见沙滩和海的分界
+      float land = fbm2(p * 0.0065 + 4.0) * 0.60 + fbm2(p * 0.019 + 9.0) * 0.40;
+      water = 1.0 - smoothstep(0.500, 0.522, land);
+      n = normalize(mix(n, vec3(0.0, 1.0, 0.0), water));
     }
 
-    float ndl = max(dot(n, L), 0.0);
-    float sky = 0.06 + 0.10 * max(n.y, 0.0);
-    col = col * (uSunCol * ndl * 1.35 + uFogCol * sky);
-    col += uSunCol * spec;
+    /* 配色分四层：
+       1) 百元米级的条带（风蚀留下的深浅交替）
+       2) 十米级的斑块
+       3) 米级的碎石明暗
+       4) 贴图颗粒 */
+    float band = fbm2(p * 0.0035 + 2.3);
+    float blotch = fbm2(p * 0.013);
+    float fine = fbm2(p * 0.06 + 13.0);
+    // 海岸层：uCa 是"水色"，陆地要从 uCb/uCc/uCd 里混，不能把蓝色拌进沙滩
+    vec3 landA = uCa;
+    if (uType > 3.5 && uType < 4.5) landA = uCb;
+    vec3 base = mix(landA, uCb, smoothstep(0.18, 0.82, blotch));
+    base = mix(base, uCc, smoothstep(0.45, 0.78, band) * 0.72);
+    base = mix(base, uCd, smoothstep(0.55, 0.90, fine) * 0.45);
+    base = mix(base, uCd, smoothstep(0.70, 0.95, blotch) * 0.35);
 
-    // 距离雾：地平线处完全化进霾色
-    float dist = length(vWorld - cameraPosition);
-    float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.35));
-    col = mix(col, uFogCol, fog);
+    /* 颗粒明暗：两层贴图叠加（近处砾石 + 中距离碎石斑），
+       只乘一层的话近处像砂纸、远处一片死板。 */
+    float g1 = texture2D(uDetailAlb, p / uDetailTile).r;
+    float g2 = texture2D(uDetailAlb, p / (uDetailTile * 4.3) + vec2(0.29, 0.58)).r;
+    float grain = mix(g1, g2, 0.45);
+    vec3 col = base * (0.45 + 1.15 * grain);
+
+    // 水面：深蓝、压掉颗粒、加一层细波高光
+    if (water > 0.001) {
+      vec3 wob = vec3(fbm2(p * 0.6) - 0.5, 0.0, fbm2(p * 0.6 + 17.0) - 0.5) * 0.22;
+      vec3 wn = normalize(vec3(0.0, 1.0, 0.0) + wob);
+      /* 海面：近处深蓝、远处反射天空变亮（菲涅耳），这是"看得像海"的关键。
+         只乘一个深蓝会变成一块黑补丁。 */
+      float fres = pow(1.0 - clamp(dot(V, wn), 0.0, 1.0), 3.0);
+      vec3 deep = uCa * (0.55 + 0.18 * fbm2(p * 0.05));
+      vec3 waterCol = mix(deep, uFogCol * 0.92, clamp(fres * 1.5, 0.0, 0.8));
+      col = mix(col, waterCol, water);
+      n = normalize(mix(n, wn, water));
+    }
+
+    // ---- 光照 ----
+    float ndl = max(dot(n, L), 0.0);
+    /* 火星的天很亮，地表的补光不能省：只有直射的话低太阳角会把地面压成黑红 */
+    float sky = uAmbient * (0.55 + 0.45 * max(n.y, 0.0));
+    vec3 lightCol = uSunCol * ndl * uSunPow + uFogCol * sky;
+    // 大气把直射光整体抬高一点（尘霾散射）；真空里也给一点极弱的底，免得背光面死黑
+    lightCol += uFogCol * 0.10 + uSunCol * 0.05;
+    col *= lightCol;
+
+    // 掠射角微高光（砂砾）
+    vec3 H = normalize(L + V);
+    col += uSunCol * pow(max(dot(n, H), 0.0), 28.0) * 0.04 * ndl;
+    // 水面高光：更锐、更亮
+    col += uSunCol * pow(max(dot(n, H), 0.0), 220.0) * 0.55 * water;
+
+    // ---- 距离雾 ----
+    float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.45));
+    col = mix(col, uFogCol * 1.02, fog);
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -214,7 +264,117 @@ const GROUND_FRAG = /* glsl */ `
   }
 `;
 
-/* 天空里的天体（母行星 / 大卫星）：一个球，按配置给云带或纯色 */
+/* ---------------- 石头 ---------------- */
+
+const ROCK_VERT = /* glsl */ `
+  varying vec3 vWorld;
+  varying vec3 vNrm;
+  varying vec3 vLocal;
+  varying float vTint;
+  attribute float aTint;
+
+  void main() {
+    vTint = aTint;
+    vec3 p = position;
+    vLocal = normalize(p);
+    vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
+    vWorld = wp.xyz;
+    vNrm = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const ROCK_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec3 vWorld;
+  varying vec3 vNrm;
+  varying vec3 vLocal;
+  varying float vTint;
+
+  uniform vec3 uSunDir, uSunCol, uFogCol, uRockA, uRockB;
+  uniform float uFogDensity, uAmbient, uSunPow;
+
+  ${NOISE_GLSL}
+
+  void main() {
+    vec3 N = normalize(vNrm);
+    vec3 L = normalize(uSunDir);
+
+    // 石头表面：粗糙的斑驳 + 棱角
+    float n = fbm2(vLocal.xy * 6.0 + vLocal.z * 3.0) * 0.6
+            + fbm2(vLocal.zy * 17.0 + 3.0) * 0.4;
+    vec3 alb = mix(uRockA, uRockB, smoothstep(0.22, 0.78, n));
+    alb *= 0.72 + 0.55 * vTint;
+
+    float ndl = max(dot(N, L), 0.0);
+    float sky = uAmbient * (0.55 + 0.45 * max(N.y, 0.0));
+    vec3 col = alb * (uSunCol * ndl * uSunPow + uFogCol * sky + uFogCol * 0.10 + uSunCol * 0.022);
+
+    float dist = length(vWorld - cameraPosition);
+    float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.45));
+    col = mix(col, uFogCol * 1.02, fog);
+
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+/* ---------------- 远处台地 ---------------- */
+
+const MESA_VERT = /* glsl */ `
+  varying vec3 vWorld;
+  varying vec3 vNrm;
+  varying float vH;
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorld = wp.xyz;
+    vNrm = normalize(mat3(modelMatrix) * normal);
+    vH = uv.y;   // 0 = 山脚，1 = 崖顶
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const MESA_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec3 vWorld;
+  varying vec3 vNrm;
+  varying float vH;
+  uniform vec3 uSunDir, uSunCol, uFogCol, uRockA, uRockB;
+  uniform float uFogDensity, uStrata, uAmbient, uSunPow;
+
+  ${NOISE_GLSL}
+
+  void main() {
+    vec3 N = normalize(vNrm);
+    vec3 L = normalize(uSunDir);
+    float ndl = max(dot(N, L), 0.0);
+
+    /* 层理：水平方向一条条深浅交替 —— 火星台地最典型的特征 */
+    float band = sin(vH * uStrata + fbm2(vec2(vH * 4.0, 0.0)) * 2.4) * 0.5 + 0.5;
+    // 层理对比拉强：远处的台地要能看出"一层一层"的沉积
+    band = pow(band, 0.75);
+    vec3 alb = mix(uRockA, uRockB, band * 0.95 + vH * 0.10);
+    // 崖壁上的沟槽
+    float gully = fbm2(vec2(vWorld.x * 0.02 + vWorld.z * 0.02, vH * 26.0));
+    alb *= 0.78 + 0.42 * gully;
+
+    float sky = uAmbient * (0.55 + 0.45 * max(N.y, 0.0));
+    vec3 col = alb * (uSunCol * ndl * uSunPow + uFogCol * sky + uFogCol * 0.10 + uSunCol * 0.030);
+
+    // 大气透视：越远越淡，但别糊成一张白纸
+    float dist = length(vWorld - cameraPosition);
+    float fog = 1.0 - exp(-pow(dist * uFogDensity, 1.30));
+    col = mix(col, uFogCol * 1.02, fog * 0.92);
+
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+/* ---------------- 天空里的天体 ---------------- */
+
 const BODY_VERT = /* glsl */ `
   varying vec3 vWorld;
   varying vec3 vLocal;
@@ -237,32 +397,25 @@ const BODY_FRAG = /* glsl */ `
   varying vec3 vNormalW;
   varying vec2 vUv2;
   uniform vec3 uSunDir, uSunCol, uColorA, uColorB;
-  uniform float uBands;   // 0 = 纯色，>0 = 云带频率
-  uniform float uGain;
+  uniform float uBands, uGain;
   uniform sampler2D uMap;
   uniform float uHasMap;
 
   ${NOISE_GLSL}
 
   void main() {
-    vec3 n = normalize(vNormalW);
     vec3 nL = normalize(vLocal);
-    vec3 V = normalize(cameraPosition - vWorld);
     vec3 L = normalize(uSunDir);
-
     vec3 alb = uColorA;
     if (uHasMap > 0.5) {
-      // 有实测贴图（地球）就直接采样，别用纯色
-      vec3 t = texture2D(uMap, vUv2).rgb;
-      alb = pow(t, vec3(2.2));
+      alb = pow(texture2D(uMap, vUv2).rgb, vec3(2.2));
     } else if (uBands > 0.001) {
       float lat = asin(clamp(nL.y, -1.0, 1.0));
       float w = fbm2(vec2(lat * uBands, 1.0)) - 0.5;
       float band = sin(lat * uBands + w * 2.0) * 0.5 + 0.5;
       alb = mix(uColorA, uColorB, band);
     }
-
-    float ndl = dot(normalize(nL), L);
+    float ndl = dot(nL, L);
     float day = smoothstep(-0.15, 0.25, ndl);
     vec3 col = alb * (uSunCol * max(ndl, 0.0) * uGain + vec3(0.02, 0.025, 0.035));
     col = mix(col * 0.05, col, day);
@@ -272,16 +425,133 @@ const BODY_FRAG = /* glsl */ `
   }
 `;
 
+/* ---------------- 工具 ---------------- */
+
+function smoothstep(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/** 石头底下的软阴影（径向渐变） */
+function makeShadowTexture(size = 64) {
+  const cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext('2d');
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(0,0,0,0.85)');
+  g.addColorStop(0.45, 'rgba(0,0,0,0.4)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function hash2(x, y) {
+  const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return h - Math.floor(h);
+}
+
+/** 一块被"啃"过的石头：二十面体顶点加噪声 */
+function makeRockGeometry(seed, lumps = 0.28) {
+  const geo = new THREE.IcosahedronGeometry(1, 2);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n =
+      Math.sin(v.x * 3.1 + seed) * Math.cos(v.y * 2.7 - seed) * 0.5 +
+      Math.sin(v.z * 5.3 + seed * 2.1) * 0.3 +
+      hash2(Math.round(v.x * 7), Math.round(v.z * 7)) * 0.2;
+    const r = 1 + n * lumps;
+    v.multiplyScalar(r);
+    pos.setXYZ(i, v.x, v.y * 0.62, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** 远处的台地：一圈圈收窄的轮廓 + 平顶 + 侧壁噪声 */
+function makeButte(seed, height, radius, sides = 26) {
+  // 侧壁要"陡"：从山脚很快收到崖顶，看起来才是被风蚀切出来的台地
+  const rings = [
+    { t: 0.0, k: 1.30 },
+    { t: 0.10, k: 1.06 },
+    { t: 0.26, k: 0.97 },
+    { t: 0.60, k: 0.945 },
+    { t: 0.90, k: 0.935 },
+    { t: 1.0, k: 0.90 },
+  ];
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  for (let r = 0; r < rings.length; r++) {
+    const { t, k } = rings[r];
+    for (let s = 0; s <= sides; s++) {
+      const a = (s / sides) * Math.PI * 2;
+      // 侧壁的随机起伏：让断面不平整
+      const wob = 1 + (hash2(Math.round(a * 40), seed + r * 13) - 0.5) * 0.16;
+      const rad = radius * k * wob;
+      positions.push(Math.cos(a) * rad, height * t, Math.sin(a) * rad);
+      uvs.push(s / sides, t);
+    }
+  }
+  const perRing = sides + 1;
+  for (let r = 0; r < rings.length - 1; r++) {
+    for (let s = 0; s < sides; s++) {
+      const a = r * perRing + s;
+      const b = a + 1;
+      const c = a + perRing;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  // 平顶
+  const topStart = positions.length / 3;
+  for (let s = 0; s <= sides; s++) {
+    const a = (s / sides) * Math.PI * 2;
+    const rad = radius * rings[rings.length - 1].k;
+    positions.push(Math.cos(a) * rad, height, Math.sin(a) * rad);
+    uvs.push(s / sides, 1);
+  }
+  // 圆心
+  positions.push(0, height * 1.01, 0);
+  uvs.push(0.5, 1);
+  const center = positions.length / 3 - 1;
+  for (let s = 0; s < sides; s++) {
+    indices.push(topStart + s, center, topStart + s + 1);
+  }
+
+  let geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  /* 转成非索引 + 平直面法线：崖壁上的折角才硬朗。
+     平滑法线会让台地看着像一团融化的泥。 */
+  geo = geo.toNonIndexed();
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/* ---------------- 场景 ---------------- */
+
 export class GroundScene {
   /**
    * @param {THREE.WebGLRenderer} renderer
    * @param {HTMLCanvasElement} canvas
    * @param {object} cfg js/layers.js 里的 GROUND_CFG 条目
+   * @param {object} [film] 可选：提供 renderExternal() 的后期宿主（走同一条 HDR→泛光→ACES 链）
    */
-  constructor(renderer, canvas, cfg) {
+  constructor(renderer, canvas, cfg, film = null) {
     this.renderer = renderer;
     this.canvas = canvas;
     this.cfg = cfg;
+    this.film = film;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(cfg.fov ?? 66, 1, 0.1, 400000);
@@ -299,14 +569,43 @@ export class GroundScene {
       Math.cos(cfg.sunAz) * Math.cos(cfg.sunEl)
     ).normalize();
 
+    this._buildDetails();
     this._buildSky();
     this._buildGround();
+    this._buildMesas();
+    this._buildRocks();
     for (const b of cfg.skyBodies ?? []) this._buildSkyBody(b);
 
     this.camera.position.set(0, cfg.eye ?? 1.7, 0);
     this._updateCamera();
     this.resize();
   }
+
+  /* ---------- 细节贴图 ---------- */
+
+  _buildDetails() {
+    const kind = this.cfg.detail ?? 'rock';
+    const maps = getDetailMaps(kind);
+
+    const mkNormal = (data) => {
+      const tex = new THREE.DataTexture(data, maps.size, maps.size, THREE.RGBAFormat);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.generateMipmaps = true;
+      tex.anisotropy = 8;
+      tex.needsUpdate = true;
+      return tex;
+    };
+    // 法线贴图是"数据"，不是颜色：不转色彩空间
+    this.detailNrm = mkNormal(maps.normal);
+    const alb = mkNormal(maps.albedo);
+    alb.colorSpace = THREE.NoColorSpace;
+    this.detailAlb = alb;
+  }
+
+  /* ---------- 天空 ---------- */
 
   _buildSky() {
     const cfg = this.cfg;
@@ -320,6 +619,7 @@ export class GroundScene {
         uSunCol: { value: new THREE.Color(cfg.sunColor) },
         uSunDir: { value: this.sunDir },
         uSunGlow: { value: cfg.sunGlow ?? 1 },
+        uSunSize: { value: cfg.sunSize ?? 0.0035 },
         uRidge: { value: cfg.ridge ? 1 : 0 },
         uRidgeH: { value: cfg.ridgeHeight ?? 0.05 },
         uRidgeCol: { value: new THREE.Color(cfg.ridgeColor ?? '#2a1a12') },
@@ -335,30 +635,253 @@ export class GroundScene {
     this.scene.add(this.sky);
   }
 
+  /* ---------- 地面 ---------- */
+
+  /**
+   * 远处的地形高度（米）。近处（<140 m）保持 0，这样石头能精确贴地；
+   * 140 m 之外抬起来，形成地平线上的丘陵和台地轮廓 —— 平板地面会露馅。
+   */
+  _hillHeight(x, z) {
+    const r = Math.hypot(x, z);
+    if (r < 140) return 0;
+    const fin = smoothstep(260, 1500, r);
+    const fout = 1 - smoothstep(6200, 8600, r);
+
+    let h = 0;
+    h += Math.sin(x * 0.00052 + 1.7) * Math.cos(z * 0.00061 - 0.4) * 0.55;
+    h += Math.sin(x * 0.00131 - 2.1) * Math.cos(z * 0.00110 + 1.1) * 0.30;
+    h += Math.sin(x * 0.00310 + 0.3) * Math.cos(z * 0.00270 - 0.9) * 0.15;
+    h = h * 0.5 + 0.5;
+    // 抬高一点、压平谷底：像被风蚀出来的台地而不是正弦波
+    h = Math.pow(h, 1.7);
+    return h * (this.cfg.hillHeight ?? 90) * fin * fout;
+  }
+
+  /** 放射状网格：近处密（石头贴地要准）、远处疏（有雾看不出） */
+  _makeTerrainGeometry() {
+    const RINGS = 150;
+    const SEG = 220;
+    const R_MAX = 9000;
+
+    const positions = [0, 0, 0];
+    const uvs = [0.5, 0.5];
+    for (let i = 1; i <= RINGS; i++) {
+      const t = i / RINGS;
+      const r = R_MAX * Math.pow(t, 2.9);
+      for (let s = 0; s < SEG; s++) {
+        const a = (s / SEG) * Math.PI * 2;
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        positions.push(x, this._hillHeight(x, z), z);
+        uvs.push(x * 0.002, z * 0.002);
+      }
+    }
+
+    const indices = [];
+    // 圆心 → 第一圈
+    for (let s = 0; s < SEG; s++) {
+      const a = 1 + s;
+      const b = 1 + ((s + 1) % SEG);
+      indices.push(0, b, a);
+    }
+    // 圈与圈之间
+    for (let i = 1; i < RINGS; i++) {
+      const base0 = 1 + (i - 1) * SEG;
+      const base1 = 1 + i * SEG;
+      for (let s = 0; s < SEG; s++) {
+        const s1 = (s + 1) % SEG;
+        const a = base0 + s;
+        const b = base0 + s1;
+        const c = base1 + s;
+        const d = base1 + s1;
+        // 绕序要保证法线朝上（(a,c,b) 会朝下，从上方看被背面剔除 → 地面"消失"）
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   _buildGround() {
     const cfg = this.cfg;
+    const pal = cfg.palette;
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uSunDir: { value: this.sunDir },
         uSunCol: { value: new THREE.Color(cfg.sunColor) },
         uFogCol: { value: new THREE.Color(cfg.haze) },
-        uCa: { value: new THREE.Color(cfg.palette[0]) },
-        uCb: { value: new THREE.Color(cfg.palette[1]) },
-        uCc: { value: new THREE.Color(cfg.palette[2]) },
+        uCa: { value: new THREE.Color(pal[0]) },
+        uCb: { value: new THREE.Color(pal[1]) },
+        uCc: { value: new THREE.Color(pal[2]) },
+        uCd: { value: new THREE.Color(pal[3] ?? pal[2]) },
         uType: { value: cfg.typeIndex ?? 0 },
-        uRough: { value: cfg.rough ?? 3.0 },
+        uRough: { value: cfg.rough ?? 1.0 },
         uTime: { value: 0 },
         uFogDensity: { value: cfg.fogDensity ?? 0.00055 },
+        uDetailNrm: { value: this.detailNrm },
+        uDetailAlb: { value: this.detailAlb },
+        uDetailBump: { value: cfg.detailBump ?? 0.55 },
+        uDetailTile: { value: cfg.detailTile ?? 3.2 },
+        uMacroAmp: { value: cfg.macroAmp ?? 9.0 },
+        uAmbient: { value: cfg.ambient ?? 0.55 },
+        uSunPow: { value: cfg.sunPow ?? 1.9 },
       },
       vertexShader: GROUND_VERT,
       fragmentShader: GROUND_FRAG,
     });
-    const geo = new THREE.PlaneGeometry(200000, 200000, 1, 1);
-    geo.rotateX(-Math.PI / 2);
-    this.ground = new THREE.Mesh(geo, mat);
+    this.ground = new THREE.Mesh(this._makeTerrainGeometry(), mat);
     this.ground.frustumCulled = false;
     this.scene.add(this.ground);
   }
+
+  /* ---------- 远处的台地 ---------- */
+
+  _buildMesas() {
+    const cfg = this.cfg;
+    const n = cfg.mesas ?? 0;
+    if (!n) return;
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDir: { value: this.sunDir },
+        uSunCol: { value: new THREE.Color(cfg.sunColor) },
+        uFogCol: { value: new THREE.Color(cfg.haze) },
+        uRockA: { value: new THREE.Color(cfg.palette[2]) },
+        uRockB: { value: new THREE.Color(cfg.palette[0]) },
+        uFogDensity: { value: (cfg.fogDensity ?? 0.0003) * 0.85 },
+        uStrata: { value: cfg.strata ?? 26 },
+        uAmbient: { value: cfg.ambient ?? 0.55 },
+        uSunPow: { value: cfg.sunPow ?? 1.9 },
+      },
+      vertexShader: MESA_VERT,
+      fragmentShader: MESA_FRAG,
+    });
+
+    this.mesas = new THREE.Group();
+    for (let i = 0; i < n; i++) {
+      const seed = 7.3 + i * 11.7;
+      const ang = (i / n) * Math.PI * 2 + hash2(i, 3.1) * 0.7;
+      const dist = (cfg.mesaNear ?? 1200) + hash2(i, 1.7) * (cfg.mesaFar ?? 3600);
+      const h = (cfg.mesaHeight ?? 90) + hash2(i, 5.3) * (cfg.mesaHeightVar ?? 230);
+      const r = 220 + hash2(i, 9.1) * 620;
+      const geo = makeButte(seed, h, r, 34 + Math.floor(hash2(i, 2.2) * 14));
+      const m = new THREE.Mesh(geo, mat);
+      const mx = Math.sin(ang) * dist;
+      const mz = Math.cos(ang) * dist;
+      // 坐在真实地形上，免得悬空或被埋
+      m.position.set(mx, this._hillHeight(mx, mz) - 12, mz);
+      m.rotation.y = hash2(i, 4.4) * Math.PI * 2;
+      m.frustumCulled = false;
+      this.mesas.add(m);
+    }
+    this.scene.add(this.mesas);
+  }
+
+  /* ---------- 石头 ---------- */
+
+  _buildRocks() {
+    const cfg = this.cfg;
+    const rockCfg = cfg.rocks;
+    if (!rockCfg) return;
+
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDir: { value: this.sunDir },
+        uSunCol: { value: new THREE.Color(cfg.sunColor) },
+        uFogCol: { value: new THREE.Color(cfg.haze) },
+        uRockA: { value: new THREE.Color(rockCfg.colorA ?? cfg.palette[2]) },
+        uRockB: { value: new THREE.Color(rockCfg.colorB ?? cfg.palette[1]) },
+        uFogDensity: { value: cfg.fogDensity ?? 0.00055 },
+        uAmbient: { value: cfg.ambient ?? 0.55 },
+        uSunPow: { value: cfg.sunPow ?? 1.9 },
+      },
+      vertexShader: ROCK_VERT,
+      fragmentShader: ROCK_FRAG,
+    });
+
+    /* 三种石头：碎石 / 石块 / 巨石。
+       半径按"近处密、远处疏"给 —— 相机在 1.7 m 高，10 m 外的石头基本只剩一两像素，
+       把预算全堆在脚下才像照片。 */
+    const classes = [
+      { n: rockCfg.small ?? 4200, rMin: 0.035, rMax: 0.14, seed: 1.3, radius: rockCfg.radiusSmall ?? 38 },
+      { n: rockCfg.medium ?? 900, rMin: 0.13, rMax: 0.4, seed: 4.7, radius: rockCfg.radius ?? 90 },
+      { n: rockCfg.large ?? 170, rMin: 0.5, rMax: 1.5, seed: 9.2, radius: rockCfg.radiusLarge ?? 150 },
+    ];
+    const dummy = new THREE.Object3D();
+    this.rocks = new THREE.Group();
+
+    // 接触阴影：没有阴影贴图的话，石头会像贴纸。给每颗配一张软阴影贴片
+    const shadowTex = makeShadowTexture();
+    const shadowGeo = new THREE.PlaneGeometry(1, 1);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      color: new THREE.Color(cfg.palette[2]),
+      blending: THREE.NormalBlending,
+    });
+
+    classes.forEach((cls, ci) => {
+      const geo = makeRockGeometry(cls.seed, ci === 0 ? 0.34 : 0.28);
+      const inst = new THREE.InstancedMesh(geo, mat, cls.n);
+      const tints = new Float32Array(cls.n);
+      for (let i = 0; i < cls.n; i++) {
+        /* 均匀铺满圆盘（sqrt 保证密度一致），但留一圈"不要贴脸"的空区：
+           巨石直接生成在相机脚下会占掉半个屏幕。 */
+        const inner = cls.rMin > 0.4 ? 7.0 : cls.rMin > 0.1 ? 1.6 : 0.4;
+        const rr = inner + Math.sqrt(Math.random()) * (cls.radius - inner);
+        const a = Math.random() * Math.PI * 2;
+        const s = cls.rMin + Math.random() * (cls.rMax - cls.rMin);
+        // 埋掉下半截，看起来是从土里长出来的（不是浮在地上）
+        const sink = s * (0.05 + Math.random() * 0.22);
+        dummy.position.set(Math.cos(a) * rr, sink, Math.sin(a) * rr);
+        dummy.rotation.set(Math.random() * 0.6, Math.random() * Math.PI * 2, Math.random() * 0.6);
+        dummy.scale.set(s * (0.8 + Math.random() * 0.5), s * (0.6 + Math.random() * 0.6), s);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+        tints[i] = Math.random();
+      }
+      inst.geometry.setAttribute('aTint', new THREE.InstancedBufferAttribute(tints, 1));
+      inst.instanceMatrix.needsUpdate = true;
+      inst.frustumCulled = false;
+      this.rocks.add(inst);
+
+      // 阴影贴片：每颗石头脚下放一张，跟着石头半径缩放
+      const shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, cls.n);
+      // 只有中/大石头铺接触阴影：4200 颗碎石的贴片会糊成一片脏
+      shadows.visible = ci >= 1;
+      shadows.renderOrder = 1;
+      const dm = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const sc = new THREE.Vector3();
+      const pos = new THREE.Vector3();
+      for (let i = 0; i < cls.n; i++) {
+        inst.getMatrixAt(i, dm);
+        pos.setFromMatrixPosition(dm);
+        // 从矩阵里取缩放（近似取 x 分量）
+        const sx = Math.hypot(dm.elements[0], dm.elements[1], dm.elements[2]);
+        const sz = Math.hypot(dm.elements[8], dm.elements[9], dm.elements[10]);
+        sc.set(sx * 3.1, 1, sz * 3.1);
+        pos.y = 0.012;
+        q.identity();
+        dm.compose(pos, q, sc);
+        shadows.setMatrixAt(i, dm);
+      }
+      shadows.instanceMatrix.needsUpdate = true;
+      shadows.frustumCulled = false;
+      this.rocks.add(shadows);
+    });
+    this.scene.add(this.rocks);
+  }
+
+  /* ---------- 天空里的天体 ---------- */
 
   _buildSkyBody(b) {
     const dist = b.dist ?? 220000;
@@ -381,7 +904,6 @@ export class GroundScene {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
 
-    // 地球这种有现成贴图的，直接贴上去（不然天空里就是一颗蓝蛋）
     if (b.tex) {
       const url = new URL(`../vendor/planets/${b.tex}`, import.meta.url).href;
       new THREE.TextureLoader().load(url, (t) => {
@@ -400,9 +922,6 @@ export class GroundScene {
     );
     this.scene.add(mesh);
 
-    /* 环（土星的卫星抬头就能看见）：几道同心环带。
-       关键是要开 depthTest —— 否则整个环面会画在行星前面，看起来像贴了张灰纸。
-       行星是不透明的、先渲染，所以被挡住的半圈会被正常遮掉。 */
     if (b.rings) {
       const bands = [
         { i: 1.34, o: 1.62, a: 0.55 },
@@ -423,39 +942,12 @@ export class GroundScene {
         });
         const ring = new THREE.Mesh(rg, rm);
         ring.position.copy(mesh.position);
-        // 环面相对视线倾斜，看到它"套"在行星腰上
         ring.rotation.set(-1.35, b.az ?? 0, 0.3);
         ring.renderOrder = 2;
         ring.frustumCulled = false;
         this.scene.add(ring);
       }
     }
-  }
-
-  _buildRocks() {
-    const cfg = this.cfg;
-    const n = cfg.rocks.count ?? 26;
-    const geo = new THREE.DodecahedronGeometry(1, 0);
-    const mat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(cfg.palette[1]),
-      roughness: 1,
-      metalness: 0,
-    });
-    this.rocks = new THREE.Group();
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(geo, mat);
-      const a = (i / n) * Math.PI * 2 + Math.random() * 0.3;
-      const d = 6 + Math.random() * 45;
-      const s = 0.18 + Math.random() * 0.55;
-      m.position.set(Math.cos(a) * d, s * 0.35, Math.sin(a) * d);
-      m.scale.set(s, s * (0.6 + Math.random() * 0.5), s);
-      m.rotation.set(Math.random(), Math.random() * 3, Math.random());
-      this.rocks.add(m);
-    }
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-    sun.position.copy(this.sunDir).multiplyScalar(100);
-    this.scene.add(sun, new THREE.AmbientLight(0x404860, 1.4));
-    this.scene.add(this.rocks);
   }
 
   /* ---------- 交互 ---------- */
@@ -467,7 +959,7 @@ export class GroundScene {
 
   look(nx, ny) {
     this.targetYaw = (0.5 - nx) * 0.5;
-    this.targetPitch = (0.5 - ny) * 0.12;
+    this.targetPitch = (0.5 - ny) * 0.14;
   }
 
   holdLook() {
@@ -476,7 +968,7 @@ export class GroundScene {
   }
 
   _updateCamera() {
-    this.camera.rotation.set(this.pitch - 0.02, Math.PI + this.yaw, 0);
+    this.camera.rotation.set(this.pitch - 0.035, Math.PI + this.yaw, 0);
     this.camera.position.y = this.cfg.eye ?? 1.7;
   }
 
@@ -489,8 +981,14 @@ export class GroundScene {
     this._updateCamera();
     this.sky.position.copy(this.camera.position);
     this.ground.material.uniforms.uTime.value = this.t;
-    this.renderer.setRenderTarget(null);
-    this.renderer.render(this.scene, this.camera);
+
+    if (this.film) {
+      if (this.film.noPost) this.renderer.render(this.scene, this.camera);
+      else this.film.renderExternal(this.scene, this.camera, this.sunDir);
+    } else {
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   /** 这一层没有挂在天上的标注点（main.js 的投影会先问一下） */

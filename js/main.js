@@ -247,6 +247,9 @@ window.__demo = {
   gestureAction,
   getCloseup,
   closeup: closeupScene,
+  grounds,
+  cloudDecks,
+  underClouds,
 };
 // 云顶的渲染问题（着色器编译失败 / 后期不可用）直接弹到屏幕上，别只躺在 console 里
 surface.onError = (msg) => {
