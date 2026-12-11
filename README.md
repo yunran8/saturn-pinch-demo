@@ -1,8 +1,8 @@
 # 太阳系 · 手势演示
 
-> 仓库名和目录名还叫 saturn-pinch-demo（在线地址不能随便改），但内容早就不是土星一颗了。
+> 仓库：`solar-system-pinch-demo`（2026-12-11 从 `saturn-pinch-demo` 改名）。
 
-**在线演示**：<https://yunran8.github.io/saturn-pinch-demo/>
+**在线演示**：<https://yunran8.github.io/solar-system-pinch-demo/>
 
 用来验证「摄像头手势操作 3D 太空页」手感的最小 demo。
 八大行星都画进了太阳系（示意大小与颜色），**八颗行星全部可以点开**：土星有四层（近景 → 云顶 → 云下），其余七颗各有一层近景。
