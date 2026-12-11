@@ -12,7 +12,8 @@ import * as THREE from 'three';
 
    画面取“约 2 巴、氨冰云底之下”：头顶是被上方阳光照亮的云底，
    脚下是无底的暗棕色深渊，偶尔有闪电照亮云团。
-   平台是人造观测站（示意），提供“脚踩实地”的立足点。
+   这里是纯自然视角：那片人造观测平台（甲板 / 栏杆 / 控制台 / 仪器灯）已经删掉，
+   相机只是悬在 2 巴那一层缓慢漂移。
    ============================================================ */
 
 const SUN_DIR = new THREE.Vector3(-0.42, 0.62, -0.66).normalize();
@@ -105,7 +106,6 @@ export class BelowScene {
     this._buildLights();
     this._buildCeiling();
     this._buildAbyss();
-    this._buildPlatform();
     this._buildLightning();
     this._buildWind();
 
@@ -126,25 +126,6 @@ export class BelowScene {
 
     const amb = new THREE.AmbientLight(0x1b1310, 0.7);
     this.scene.add(amb);
-
-    // 平台上的仪器灯，给前景一点暖色
-    this.lamp = new THREE.PointLight(0xffa850, 1.2, 20, 2);
-    this.lamp.position.set(-4.3, 1.25, -4.4);
-    this.scene.add(this.lamp);
-
-    const lampSprite = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: makeGlowTexture(),
-        color: 0xffc070,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        opacity: 0.85,
-      })
-    );
-    lampSprite.position.copy(this.lamp.position);
-    lampSprite.scale.setScalar(1.0);
-    this.scene.add(lampSprite);
   }
 
   _buildCeiling() {
@@ -158,6 +139,9 @@ export class BelowScene {
       uniforms: {
         uFogColor: { value: new THREE.Color(0x1a100a) },
         uFogDensity: { value: 0.0014 },
+        // 闪电把云底撕亮：uFlash 是当前强度，uFlashPos 是落点的 xz
+        uFlash: { value: 0 },
+        uFlashPos: { value: new THREE.Vector2(0, -700) },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
@@ -172,6 +156,8 @@ export class BelowScene {
         varying vec3 vWorld;
         uniform vec3 uFogColor;
         uniform float uFogDensity;
+        uniform float uFlash;
+        uniform vec2 uFlashPos;
 
         float hash(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
@@ -217,6 +203,12 @@ export class BelowScene {
           float dist = length(vWorld - cameraPosition);
           float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
           col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
+
+          // 闪电：落点正上方那一圈云底被从内部撕亮，外圈再铺一层更散的暖光
+          float fd = length(p - uFlashPos);
+          float core = exp(-fd * fd * 0.0000011);
+          float wide = exp(-fd * fd * 0.00000022) * 0.38;
+          col += vec3(1.0, 0.66, 0.34) * uFlash * (core * 1.25 + wide);
 
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -271,70 +263,45 @@ export class BelowScene {
     this.scene.add(this.abyss);
   }
 
-  _buildPlatform() {
-    this.platform = new THREE.Group();
-
-    const deckMat = new THREE.MeshStandardMaterial({
-      color: 0x23262c,
-      metalness: 0.55,
-      roughness: 0.55,
-    });
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(16, 0.3, 10), deckMat);
-    deck.position.set(0, 0, 0);
-    this.platform.add(deck);
-
-    // 地板格栅的暗线
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0x14161a, fog: true });
-    for (let i = -7; i <= 7; i += 1.4) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 10), lineMat);
-      strip.position.set(i, 0.01, 0);
-      this.platform.add(strip);
+  /* 闪电：云底 → 落点的一条抖动"带子"。
+     WebGL 里 LineBasicMaterial 的 linewidth 永远是 1px，所以不用 Line，
+     而是把折线做成面向镜头的窄三角带（顶点沿 x 各偏一点宽），远处也能看清。 */
+  _makeBolt() {
+    const MAXP = 26;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXP * 2 * 3), 3));
+    const idx = [];
+    for (let i = 0; i < MAXP - 1; i++) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
+    geo.setIndex(idx);
+    geo.setDrawRange(0, 0);
 
-    const railMat = new THREE.MeshStandardMaterial({
-      color: 0x2c3038,
-      metalness: 0.7,
-      roughness: 0.4,
-    });
-    const postGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.15, 10);
-    const frontZ = -7.4;
-    for (let i = -7; i <= 7; i += 2.4) {
-      const post = new THREE.Mesh(postGeo, railMat);
-      post.position.set(i, 0.72, frontZ);
-      this.platform.add(post);
-    }
-    const railGeo = new THREE.CylinderGeometry(0.055, 0.055, 15, 12);
-    const rail = new THREE.Mesh(railGeo, railMat);
-    rail.rotation.z = Math.PI / 2;
-    rail.position.set(0, 1.22, frontZ);
-    this.platform.add(rail);
-
-    const midRail = rail.clone();
-    midRail.position.y = 0.74;
-    this.platform.add(midRail);
-
-    // 侧栏杆（只做近处两根，避免画面太满）
-    for (const side of [-1, 1]) {
-      const sideRail = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 9, 10), railMat);
-      sideRail.rotation.x = Math.PI / 2;
-      sideRail.position.set(side * 7.9, 1.29, -0.5);
-      this.platform.add(sideRail);
-    }
-
-    // 左侧控制台 + 一盏仪器灯
-    const consoleBox = new THREE.Mesh(
-      new THREE.BoxGeometry(1.1, 0.9, 0.5),
-      new THREE.MeshStandardMaterial({ color: 0x22262c, metalness: 0.5, roughness: 0.6 })
+    const bolt = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({
+        color: 0xfff4d6,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: false, // 远也要亮：闪电不该被雾吃掉
+      })
     );
-    consoleBox.position.set(-4.6, 0.6, -3.6);
-    this.platform.add(consoleBox);
-
-    this.scene.add(this.platform);
+    bolt.frustumCulled = false;
+    bolt.visible = false;
+    return bolt;
   }
 
   _buildLightning() {
     this.flashes = [];
-    const tex = makeGlowTexture('rgba(255,244,220,1)', 'rgba(255,180,90,0.5)');
+    this.flashLevel = 0;
+    this.fogBase = this.scene.fog.color.clone();
+    this.fogFlash = new THREE.Color(0x5a3a1e);
+
+    const tex = makeGlowTexture('rgba(255,248,228,1)', 'rgba(255,190,110,0.55)');
 
     const spots = [
       { x: 40, y: -170, z: -620, s: 260 },
@@ -344,29 +311,107 @@ export class BelowScene {
       { x: 150, y: -120, z: -760, s: 220 },
     ];
 
-    for (let i = 0; i < spots.length; i++) {
-      const s = spots[i];
+    for (const s of spots) {
+      // 核心：小而亮
       const sprite = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: tex,
-          color: 0xffe2b0,
+          color: 0xfff0d0,
           transparent: true,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           opacity: 0,
         })
       );
-      sprite.position.set(s.x, s.y, s.z);
       sprite.scale.set(s.s, s.s * 0.7, 1);
       this.scene.add(sprite);
+
+      // 外圈：大而淡，负责"整片云被照亮"的氛围
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: tex,
+          color: 0xffb877,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          opacity: 0,
+        })
+      );
+      halo.scale.set(s.s * 3.4, s.s * 2.4, 1);
+      this.scene.add(halo);
+
+      const bolt = this._makeBolt();
+      this.scene.add(bolt);
+
       this.flashes.push({
+        base: s,
         sprite,
-        next: 0.5 + Math.random() * 2.2, // 第一轮来得快一点，进场景就能看到闪电
+        halo,
+        bolt,
+        next: 0.4 + Math.random() * 1.6, // 进场很快就有第一道
         life: 0,
-        dur: 0.18 + Math.random() * 0.12,
-        peak: 0.55 + Math.random() * 0.45,
+        dur: 0.2 + Math.random() * 0.16,
+        peak: 0.6 + Math.random() * 0.4,
+        phase: Math.random() * 6.28,
+        tipX: s.x,
+        tipZ: s.z,
       });
     }
+  }
+
+  /** 触发一次打击：随机落点 + 重新生成折线 + 重置计时 */
+  _strike(f) {
+    const s = f.base;
+    const tipX = s.x + (Math.random() - 0.5) * 160;
+    const tipY = s.y + (Math.random() - 0.5) * 60;
+    const tipZ = s.z + (Math.random() - 0.5) * 120;
+    f.tipX = tipX;
+    f.tipZ = tipZ;
+
+    // 大概两成是"大闪"：更亮更久，带二次回击
+    const big = Math.random() < 0.2;
+    f.dur = (big ? 0.42 : 0.16) + Math.random() * 0.12;
+    f.peak = big ? 1.0 : 0.55 + Math.random() * 0.35;
+    f.phase = Math.random() * 6.28;
+    f.life = f.dur;
+    f.next = 1.7 + Math.random() * 5.2;
+
+    // 光斑挪到落点
+    const sScale = f.sprite.scale.x;
+    f.sprite.position.set(tipX, tipY, tipZ);
+    f.halo.position.set(tipX, tipY - 20, tipZ);
+    f.sprite.scale.set(sScale, sScale * 0.7, 1);
+    f.halo.scale.set(sScale * (big ? 4.2 : 3.4), sScale * (big ? 3.0 : 2.4), 1);
+
+    /* 折线：从云底 (y≈100) 一路抖到落点。
+       用随机游走而不是逐点乱跳，抖动才不会像锯齿。 */
+    const N = 18;
+    const topY = 96 + Math.random() * 30;
+    const sx = tipX * 0.3 + (Math.random() - 0.5) * 240;
+    const sz = tipZ + (Math.random() - 0.5) * 60;
+
+    const attr = f.bolt.geometry.attributes.position;
+    const arr = attr.array;
+    let k = 0;
+    let drift = 0;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      drift += (Math.random() - 0.5) * 34;
+      drift *= 0.82;
+      const x = sx + (tipX - sx) * t + drift * Math.sin(Math.PI * t);
+      const y = topY + (tipY - topY) * t;
+      const z = sz + (tipZ - sz) * t + drift * 0.3;
+      const w = 4.6 * (1 - 0.5 * t) + 1.6; // 越往下越细
+      arr[k++] = x - w;
+      arr[k++] = y;
+      arr[k++] = z;
+      arr[k++] = x + w;
+      arr[k++] = y;
+      arr[k++] = z;
+    }
+    attr.needsUpdate = true;
+    f.bolt.geometry.setDrawRange(0, N * 6);
+    f.bolt.visible = true;
   }
 
   _buildWind() {
@@ -420,28 +465,50 @@ export class BelowScene {
     this.yaw += (this.targetYaw - this.yaw) * k;
     this.pitch += (this.targetPitch - this.pitch) * k;
 
-    // 平台上会有轻微晃动（悬吊结构 / 风）
+    // 悬在 2 巴这一层，画面有很轻的漂移（大气流动感，不是站在平台上的抖）
     const sway = Math.sin(this.t * 0.6) * 0.012;
     this.camera.position.set(0, EYE + Math.sin(this.t * 0.9) * 0.02, 0.4);
     this.camera.rotation.x = this.pitch + Math.sin(this.t * 0.33) * 0.004;
     this.camera.rotation.y = this.yaw + sway;
     this.camera.rotation.z = Math.sin(this.t * 0.21) * 0.004;
 
-    // 闪电：随机点亮，快速衰减
+    // 闪电：每道随机落点，带 2~3 次快速回击的闪烁
+    let level = 0;
+    let strongest = null;
     for (const f of this.flashes) {
       f.next -= dt;
-      if (f.next <= 0 && f.life <= 0) {
-        f.life = f.dur;
-        f.next = 2.5 + Math.random() * 7;
-      }
+      if (f.next <= 0 && f.life <= 0) this._strike(f);
+
       if (f.life > 0) {
         f.life -= dt;
         const p = Math.max(0, f.life / f.dur);
-        f.sprite.material.opacity = f.peak * p * p;
-      } else {
-        f.sprite.material.opacity = 0;
+        // 真实闪电是"闪—灭—闪"，不是平滑衰减：正弦叠一个快速抖动
+        const flick = 0.42 + 0.58 * Math.abs(Math.sin(f.life * 48 + f.phase));
+        const a = f.peak * Math.pow(p, 1.7) * flick;
+        f.sprite.material.opacity = a;
+        f.halo.material.opacity = a * 0.42;
+        f.bolt.material.opacity = Math.min(1, a * 1.55);
+        if (a < 0.015) {
+          f.bolt.visible = false;
+          f.bolt.material.opacity = 0;
+          f.sprite.material.opacity = 0;
+          f.halo.material.opacity = 0;
+        }
+        const lv = p * f.peak;
+        if (lv > level) {
+          level = lv;
+          strongest = f;
+        }
+      } else if (f.bolt.visible) {
+        f.bolt.visible = false;
       }
     }
+
+    // 云底被撕亮 + 雾色一起提亮，整幅画面才有"打闪"的感觉
+    const cu = this.ceiling.material.uniforms;
+    cu.uFlash.value = level;
+    if (strongest) cu.uFlashPos.value.set(strongest.tipX, strongest.tipZ);
+    this.scene.fog.color.copy(this.fogBase).lerp(this.fogFlash, Math.min(0.85, level * 0.9));
 
     // 风：整条线段横移
     const attr = this.wind.geometry.attributes.position;
@@ -453,9 +520,6 @@ export class BelowScene {
       attr.setX(i + 1, x0 + len);
     }
     attr.needsUpdate = true;
-
-    // 仪器灯轻微起伏
-    this.lamp.intensity = 2.2 + Math.sin(this.t * 2.1) * 0.25;
 
     this.renderer.render(this.scene, this.camera);
   }

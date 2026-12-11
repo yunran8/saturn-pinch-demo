@@ -179,7 +179,7 @@ const sunAngleDeg = (au) => 0.533 / au;
 
 /* ---------------- 地球贴图（NASA Blue Marble） ---------------- */
 
-function loadEarthTextures() {
+function loadEarthImages() {
   const base = new URL('../vendor/planets/', import.meta.url);
   return new Promise((resolve, reject) => {
     const imgs = {};
@@ -195,12 +195,37 @@ function loadEarthTextures() {
       const img = new Image();
       img.onload = () => {
         imgs[key] = img;
-        if (--left === 0) resolve(blendEarth(imgs));
+        if (--left === 0) resolve(imgs);
       };
       img.onerror = () => reject(new Error('地球贴图加载失败：' + files[key]));
       img.src = new URL(files[key], base).href;
     }
   });
+}
+
+/** 反照率 + 云层 合成到一张等距圆柱 canvas（近景和大小对比浮层共用这一份） */
+function earthAlbedoCanvas(imgs) {
+  const W = imgs.albedo.naturalWidth;
+  const H = imgs.albedo.naturalHeight;
+
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(imgs.albedo, 0, 0, W, H);
+  ctx.globalAlpha = 0.72;
+  ctx.drawImage(imgs.clouds, 0, 0, W, H);
+  ctx.globalAlpha = 1;
+  return cv;
+}
+
+/** 给大小对比浮层用：要的是合成后的图，不是 three 贴图 */
+export function loadEarthAlbedoCanvas() {
+  return loadEarthImages().then(earthAlbedoCanvas);
+}
+
+function loadEarthTextures() {
+  return loadEarthImages().then(blendEarth);
 }
 
 /**
@@ -213,14 +238,7 @@ function blendEarth(imgs) {
   const W = imgs.albedo.naturalWidth;
   const H = imgs.albedo.naturalHeight;
 
-  const cv = document.createElement('canvas');
-  cv.width = W;
-  cv.height = H;
-  const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(imgs.albedo, 0, 0, W, H);
-  ctx.globalAlpha = 0.72;
-  ctx.drawImage(imgs.clouds, 0, 0, W, H);
-  ctx.globalAlpha = 1;
+  const cv = earthAlbedoCanvas(imgs);
 
   const toTexture = (src, convert, w = W, h = H) => {
     const c = document.createElement('canvas');
