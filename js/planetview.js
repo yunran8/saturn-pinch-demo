@@ -371,7 +371,7 @@ const FRAG = /* glsl */ `
     if (uBandAmt > 0.001) {
       float lat0 = asin(clamp(normalize(vNormal).y, -1.0, 1.0));
       float bb = sin(lat0 * 22.0 + 1.2) * 0.5 + sin(lat0 * 7.0 - 0.6) * 0.5;
-      albedo *= 1.0 + uBandAmt * bb * 0.32;
+      albedo *= 1.0 + uBandAmt * bb * 0.55;
     }
     if (uSpotAmt > 0.001) {
       float dd = distance(normalize(vNormal), normalize(uSpotDir));

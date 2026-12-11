@@ -410,7 +410,7 @@ export class SurfaceScene {
 
           // 昼夜过渡：土星大气很厚，晨昏线不该是硬边
           float day = smoothstep(-0.12, 0.30, ndl);
-          vec3 col = albedo * (uSunCol * max(ndl, 0.0) * 1.9 + vec3(0.012, 0.014, 0.024));
+          vec3 col = albedo * (uSunCol * max(ndl, 0.0) * 1.25 + vec3(0.012, 0.014, 0.024));
 
           /* 环影投在云顶：从这块云顶出发往太阳走，穿过环平面（y=0）时
              落点在环系半径内 → 被环挡住。 */
