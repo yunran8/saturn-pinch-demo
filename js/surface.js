@@ -226,6 +226,7 @@ export class SurfaceScene {
     this._buildStars();
     this._buildPlanet();
     this._buildAtmosphere();
+    this._loadRingTexture();
     this._buildRings();
     this._buildSun();
     this._buildSkyMoons();
@@ -542,6 +543,8 @@ export class SurfaceScene {
         uIsE: { value: opts.isE ? 1 : 0 },
         uR: { value: R_EQ },
         uEll: { value: FLAT },
+        uRingTex: { value: this._ringTex ?? null },
+        uRingTexOn: { value: this._ringTex ? 1 : 0 },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
@@ -560,6 +563,8 @@ export class SurfaceScene {
 
         uniform vec3 uSun, uSunCol, uRingCol, uDarkCol;
         uniform float uInner, uOuter, uOpacity, uIsE, uR, uEll;
+        uniform sampler2D uRingTex;
+        uniform float uRingTexOn;
 
         float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
         float n11(float x) {
@@ -594,6 +599,14 @@ export class SurfaceScene {
             // 细环纹理（ringlets）
             t *= 0.80 + 0.20 * n11(r * 0.0035);
             t *= 0.92 + 0.08 * n11(r * 0.018);
+            /* 真实环影像（Cassini 拼图）：按半径采样 alpha，
+               C 环 74,658 → A 环外缘 136,775 映射到纹理 0..1。
+               它带的是真实环缝 / 细环结构，比噪声更像"照片"。 */
+            if (uRingTexOn > 0.5) {
+              float ru = (r - 74658.0) / (136775.0 - 74658.0);
+              float ta = texture2D(uRingTex, vec2(clamp(ru, 0.0, 1.0), 0.5)).a;
+              t *= 0.35 + 1.30 * ta;
+            }
             a = 1.0 - exp(-t * 1.25);
             // 内外缘淡出，避免刀切边
             a *= smoothstep(uInner, uInner + 400.0, r) * (1.0 - smoothstep(136500.0, 137200.0, r));
@@ -647,8 +660,31 @@ export class SurfaceScene {
     this.ringE = mk(R_E_IN, R_E_OUT, { opacity: 1, isE: true });
   }
 
-  /* ---------------- 太阳 ---------------- */
+  /** 真实环影像（Solar System Scope 的土星环 alpha 图，CC BY 4.0）：
+      按半径采样，给出真实环缝和细环结构；加载不到就继续用程序化噪声。 */
+  _loadRingTexture() {
+    this._ringTex = null;
+    const img = new Image();
+    img.onload = () => {
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.needsUpdate = true;
+      this._ringTex = tex;
+      for (const m of [this.ringMain, this.ringE]) {
+        if (!m) continue;
+        m.material.uniforms.uRingTex.value = tex;
+        m.material.uniforms.uRingTexOn.value = 1;
+      }
+    };
+    img.onerror = () => {
+      /* 没图也能跑：程序化环缝还在 */
+    };
+    img.src = new URL('../vendor/planets/saturn_ring_alpha.png', import.meta.url).href;
+  }
 
+  /* ---------------- 太阳 ---------------- */
   _buildSun() {
     const tex = makeGlowTexture();
     this.sunGlow = new THREE.Sprite(
