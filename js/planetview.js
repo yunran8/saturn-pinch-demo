@@ -333,6 +333,9 @@ const FRAG = /* glsl */ `
   uniform float uHasSpec;
   uniform vec3 uAtmoCol;
   uniform float uAtmo;
+  uniform float uBandAmt;   // 冰巨星：影像太平时补一层纬向带纹
+  uniform float uSpotAmt;   // 海王星大暗斑
+  uniform vec3 uSpotDir;
 
   void main() {
     vec3 n = normalize(vNormal);
@@ -343,6 +346,19 @@ const FRAG = /* glsl */ `
     vec3 nB = normalize(n + (T * nm.x + B * nm.y) * uBump);
 
     vec3 albedo = texture2D(uAlbedoTex, vUv).rgb;
+
+    /* 冰巨星的影像几乎是纯色，直接贴会像一块蓝塑料。
+       按纬度补一层很弱的带纹；海王星再给一个暗斑（1989 年旅行者 2 号拍到的那只）。 */
+    if (uBandAmt > 0.001) {
+      float lat0 = asin(clamp(normalize(vNormal).y, -1.0, 1.0));
+      float bb = sin(lat0 * 22.0 + 1.2) * 0.5 + sin(lat0 * 7.0 - 0.6) * 0.5;
+      albedo *= 1.0 + uBandAmt * bb * 0.32;
+    }
+    if (uSpotAmt > 0.001) {
+      float dd = distance(normalize(vNormal), normalize(uSpotDir));
+      float oval = smoothstep(0.34, 0.20, dd);
+      albedo = mix(albedo, albedo * vec3(0.42, 0.55, 0.92), oval * uSpotAmt);
+    }
 
     vec3 V = normalize(cameraPosition - vWorld);
     vec3 L = normalize(uSun);
@@ -711,6 +727,9 @@ export class PlanetCloseup {
         uSpec: { value: 0 },
         uAtmoCol: { value: new THREE.Color('#ffffff') },
         uAtmo: { value: 0 },
+        uBandAmt: { value: 0 },
+        uSpotAmt: { value: 0 },
+        uSpotDir: { value: new THREE.Vector3(0.3, -0.18, 0.94) },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -930,6 +949,13 @@ export class PlanetCloseup {
     u.uSpec.value = setup.spec ?? 0;
     u.uAtmoCol.value.set(setup.atmo?.color ?? '#ffffff');
     u.uAtmo.value = setup.atmo ? setup.atmo.strength * 0.55 : 0;
+    // 冰巨星的影像太"平"，按行星补带纹；海王星再加一只大暗斑
+    u.uBandAmt.value = setup.bandAmt ?? (id === 'neptune' || id === 'uranus' ? 0.6 : 0);
+    u.uSpotAmt.value = setup.spotAmt ?? (id === 'neptune' ? 0.9 : 0);
+    {
+      const saz = setup.camAz + 0.30;
+      u.uSpotDir.value.set(Math.sin(saz), -0.16, Math.cos(saz)).normalize();
+    }
 
     this.holder.scale.setScalar(setup.rKm);
     // 自转轴倾角：天王星 97.8°（几乎躺着转）、金星 177.4°（倒着转）
