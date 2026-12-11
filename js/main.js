@@ -9,7 +9,8 @@ import { PlanetCloseup, PLANET_SETUP } from './planetview.js';
 import { CloudDeck } from './clouddeck.js';
 import { UnderCloud } from './undercloud.js';
 import { GroundScene } from './ground.js';
-import { PLANET_LAYERS, CLOUD_CFG, UNDER_CFG, GROUND_CFG } from './layers.js';
+import { DeepInterior } from './deep.js';
+import { PLANET_LAYERS, CLOUD_CFG, UNDER_CFG, GROUND_CFG, DEEP_CFG } from './layers.js';
 import { QualityController } from './quality.js';
 
 /* ============================================================
@@ -36,6 +37,7 @@ const els = {
   titleEn: $('viewEn'),
   hintbar: $('hintbar'),
   hint: $('hint'),
+  specBadge: $('specBadge'),
   panel: $('panel'),
   cam: $('cam'),
   skel: $('skel'),
@@ -178,6 +180,7 @@ function getCloseup() {
 const cloudDecks = new Map(); // planetId → CloudDeck
 const underClouds = new Map(); // planetId → UnderCloud
 const grounds = new Map(); // key → GroundScene（行星地表 / 卫星地表共用）
+const deepScenes = new Map(); // planetId → DeepInterior（推测剖面）
 let groundKey = 'mercury'; // 当前地表是谁：行星 id 或卫星 id
 let groundPinned = false; // true = 从卫星支线进来的（层级不随 p 走）
 let groundStay = 1; // 卫星支线是从第几层进来的
@@ -200,6 +203,15 @@ function getUnderCloud(id) {
     underClouds.set(id, new UnderCloud(surface.renderer, els.surfaceCanvas, UNDER_CFG[id]));
   }
   return underClouds.get(id);
+}
+
+function getDeep(id) {
+  if (!deepScenes.has(id)) {
+    if (!DEEP_CFG[id]) return null;
+    // 不挂 film：后期链的胶片颗粒在这么暗的画面里会变成满屏雪花
+    deepScenes.set(id, new DeepInterior(surface.renderer, els.surfaceCanvas, DEEP_CFG[id], null));
+  }
+  return deepScenes.get(id);
 }
 
 function getGround(key) {
@@ -474,6 +486,7 @@ function applyView(next) {
 
   const isSaturn = activePlanet?.id === 'saturn';
   if (next !== 'ground') groundPinned = false;
+  if (next !== 'deep' && els.specBadge) els.specBadge.hidden = true;
 
   if (next === 'closeup') {
     surface.resize();
@@ -512,6 +525,15 @@ function applyView(next) {
       buildMarks([]);
       surface.resize();
     }
+  } else if (next === 'deep') {
+    const d = getDeep(activePlanet?.id);
+    if (d) {
+      d.resize();
+      d.activate();
+      buildMarks([]);
+      surface.resize();
+    }
+    if (els.specBadge) els.specBadge.hidden = false;
   } else if (next === 'ground') {
     // 从层链走进来的地表用当前行星自己的配置；卫星支线才保留 groundKey
     if (!groundPinned) groundKey = GROUND_CFG[activePlanet?.id] ? activePlanet.id : 'mercury';
@@ -529,7 +551,7 @@ function applyView(next) {
 }
 
 /** 每一层的中文名（"往下"按钮和标题共用） */
-const LAYER_LABEL = { top: '云顶', below: '云下', under: '云下', ground: '地表' };
+const LAYER_LABEL = { top: '云顶', below: '云下', under: '云下', ground: '地表', deep: '深处' };
 
 /** 当前该用哪个场景做投影（卫星位置 / 标注） */
 function activeScene() {
@@ -539,6 +561,7 @@ function activeScene() {
   if (viewMode === 'top') return id === 'saturn' ? clouds : cloudDecks.get(id) ?? null;
   if (viewMode === 'below') return below;
   if (viewMode === 'under') return underClouds.get(id) ?? null;
+  if (viewMode === 'deep') return deepScenes.get(id) ?? null;
   if (viewMode === 'ground') return grounds.get(groundKey) ?? null;
   if (viewMode === 'titan') return titan;
   return null;
@@ -767,7 +790,7 @@ function gestureAction(pose) {
   }
 
   /* 云下 / 行星地表：和土卫六地表同一套闸门（解锁 → 聚拢保持 → 退回上一层） */
-  if (viewMode === 'under' || (viewMode === 'ground' && !groundPinned)) {
+  if (viewMode === 'under' || viewMode === 'deep' || (viewMode === 'ground' && !groundPinned)) {
     const now = performance.now();
     if (calibrating || !tracker.calib) return;
     if (now < cmdLockUntil) return;
@@ -1011,7 +1034,7 @@ window.addEventListener('pointerdown', (e) => {
     return;
   }
   // 云下 / 行星地表：点空白 = 退回（和近景的"点星球才进去"区分开）
-  if (viewMode === 'under') {
+  if (viewMode === 'under' || viewMode === 'deep') {
     doBack();
     return;
   }
@@ -1402,6 +1425,12 @@ function tick(now) {
     else getCloseup().look(cur.x, cur.y);
     getCloseup().update(dt);
     updateSkyMoons(px, py);
+  } else if (viewMode === 'deep') {
+    const d = deepScenes.get(activePlanet?.id);
+    if (d) {
+      d.look(cur.x, cur.y);
+      d.update(dt);
+    }
   } else if (viewMode === 'under') {
     const u = activeScene();
     if (u) {
@@ -1458,6 +1487,7 @@ function tick(now) {
     top: ['云顶', 'CLOUD TOPS'],
     below: ['云下', 'UNDER THE CLOUDS'],
     under: ['云下', 'UNDER THE CLOUDS'],
+    deep: ['深处', 'DEEP INTERIOR'],
     ground: ['地表', 'SURFACE'],
   };
   let t;

@@ -27,10 +27,10 @@ export const PLANET_LAYERS = {
   venus: ['top', 'under'],
   earth: ['top', 'ground'],
   mars: ['ground'],
-  saturn: ['top', 'below'], // 土星走自己的 clouds.js / below.js
-  jupiter: ['top', 'under'],
-  uranus: ['top'],
-  neptune: ['top', 'under'],
+  saturn: ['top', 'below', 'deep'], // 土星走自己的 clouds.js / below.js
+  jupiter: ['top', 'under', 'deep'],
+  uranus: ['top', 'under', 'deep'],
+  neptune: ['top', 'under', 'deep'],
 };
 
 /* ---------------- 云顶 ---------------- */
@@ -417,6 +417,78 @@ export const GROUND_CFG = {
       { angularDeg: 8, az: 0.3, el: 0.5, colorA: '#2c4f92', colorB: '#4a74b4', bands: 30, gain: 1.2 },
     ],
     eye: 1.7,
+  },
+};
+
+
+/* ---------------- 深处剖面（⚠️ 推测示意，没有实拍） ----------------
+
+   没有任何探测器进过巨行星内部。这一层按内部结构模型做示意：
+     · 木星/土星：氢 → 金属氢（约 0.8 R 处），温度上万 K
+     · 天王星/海王星："冰"幔（水/氨/甲烷超临界流体），理论上会下钻石雨
+   界面上常驻一句"推测剖面 · 无人到达"，不冒充实拍。
+*/
+export const DEEP_CFG = {
+  jupiter: {
+    name: '木星 · 深处',
+    skyTop: '#0a0603',
+    skyBottom: '#c25a14',
+    coreColor: '#ffb464',
+    coreStrength: 3.4,
+    coreSize: 2.6,
+    // 云层是逆光的剪影：比背景暗，才看得出"有厚度"
+    bands: ['#170d05', '#4a2a10'],
+    fog: '#2a1204',
+    particles: 'ember',
+    particleColor: '#ffb070',
+    particleSize: 30,
+    particleCount: 1800,
+    note: '木星内部：约 0.8 个半径处氢转为金属氢，温度上万 K',
+  },
+  saturn: {
+    name: '土星 · 深处',
+    skyTop: '#0a0803',
+    skyBottom: '#b9882a',
+    coreColor: '#ffd896',
+    coreStrength: 3.0,
+    coreSize: 2.8,
+    bands: ['#181204', '#4c3c14'],
+    fog: '#241a06',
+    particles: 'ember',
+    particleColor: '#ffd090',
+    particleSize: 28,
+    particleCount: 1500,
+    note: '土星内部：金属氢层比木星更厚，核心相对更小',
+  },
+  uranus: {
+    name: '天王星 · 深处',
+    skyTop: '#03080c',
+    skyBottom: '#1d6c80',
+    coreColor: '#9df0ff',
+    coreStrength: 2.8,
+    coreSize: 2.8,
+    bands: ['#06171d', '#12414d'],
+    fog: '#082028',
+    particles: 'diamond',
+    particleColor: '#bfe8ff',
+    particleSize: 20,
+    particleCount: 1300,
+    note: '天王星内部：氢氦外壳下的冰幔，甲烷高压下可能析出碳（钻石雨）',
+  },
+  neptune: {
+    name: '海王星 · 深处',
+    skyTop: '#04060e',
+    skyBottom: '#2b4fa8',
+    coreColor: '#9db8ff',
+    coreStrength: 3.2,
+    coreSize: 2.6,
+    bands: ['#050d1e', '#132a55'],
+    fog: '#0a1430',
+    particles: 'diamond',
+    particleColor: '#cfe0ff',
+    particleSize: 22,
+    particleCount: 1500,
+    note: '海王星内部：高温高压冰幔，内部热流比天王星强得多',
   },
 };
 
