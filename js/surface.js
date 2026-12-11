@@ -229,7 +229,6 @@ export class SurfaceScene {
     this._loadRingTexture();
     this._buildRings();
     this._buildSun();
-    this._buildSkyMoons();
     this._buildPost();
 
     this._placeCamera(0, 0);
@@ -722,94 +721,6 @@ export class SurfaceScene {
     this.scene.add(this.sunCore);
   }
 
-  _buildSkyMoons() {
-    const ringMarkerTex = makeRingMarkerTexture();
-    this.moonSprites = {};
-    this.moonMarkers = {};
-    const COLORS = {
-      titan: '#d9a866',
-      enceladus: '#eef3f6',
-      mimas: '#cfd3d6',
-      iapetus: '#d8d2c6',
-    };
-    // 本体：真的画成球（受光 + 晨昏线 + 一点边缘光）
-    // 大小按真实半径的平方根压缩：土卫六最大，土卫二/土卫一明显更小，
-    // 但都还看得见、点得到（纯真实比例下土卫二不到 2px）。
-    const RADIUS_KM = { titan: 2575, iapetus: 735, enceladus: 252, mimas: 198 };
-    const TITAN_VIS = 3400; // 土卫六的视觉半径（km，约 10px）——再大就抢土星的戏
-    const sphereGeo = new THREE.SphereGeometry(1, 40, 28);
-    for (const [id, m] of Object.entries(MOON_SKY)) {
-      const bodyMat = new THREE.ShaderMaterial({
-        toneMapped: true,
-        uniforms: {
-          uSun: this.uSun,
-          uCol: { value: new THREE.Color(COLORS[id] ?? '#c9c9c9') },
-        },
-        vertexShader: /* glsl */ `
-          varying vec3 vWorld;
-          varying vec3 vNormal;
-          void main() {
-            vec4 wp = modelMatrix * vec4(position, 1.0);
-            vWorld = wp.xyz;
-            vNormal = normalize(mat3(modelMatrix) * normal);
-            gl_Position = projectionMatrix * viewMatrix * wp;
-          }
-        `,
-        fragmentShader: /* glsl */ `
-          precision highp float;
-          varying vec3 vWorld;
-          varying vec3 vNormal;
-          uniform vec3 uSun, uCol;
-          void main() {
-            vec3 n = normalize(vNormal);
-            vec3 L = normalize(uSun);
-            vec3 V = normalize(cameraPosition - vWorld);
-            float ndl = dot(n, L);
-            float day = smoothstep(-0.10, 0.35, ndl);
-            vec3 col = uCol * (max(ndl, 0.0) * 1.25 + 0.06);
-            // 边缘一点点光，别让黑背景把轮廓吃掉
-            float rim = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 3.0);
-            col += uCol * rim * 0.30 * day;
-            col = mix(col * 0.10, col, day);
-            gl_FragColor = vec4(col, 1.0);
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
-          }
-        `,
-      });
-      const body = new THREE.Mesh(sphereGeo, bodyMat);
-
-      const y = Math.sin(m.lat) * m.r * 0.6;
-      const rr = Math.cos(m.lat) * m.r;
-      const pos = new THREE.Vector3(Math.sin(m.lon) * rr, y, Math.cos(m.lon) * rr);
-
-      body.position.copy(pos);
-      const rel = Math.sqrt((RADIUS_KM[id] ?? 500) / RADIUS_KM.titan);
-      body.scale.setScalar(TITAN_VIS * rel);
-      body.renderOrder = 4;
-      this.scene.add(body);
-      this.moonSprites[id] = body;
-
-      // 外面套一圈细环：标出"这颗可以点"，不改变卫星本身的大小
-      const marker = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: ringMarkerTex,
-          color: 0xffe2b0,
-          transparent: true,
-          depthWrite: false,
-          depthTest: false,
-          blending: THREE.AdditiveBlending,
-          opacity: 0.36,
-          fog: false,
-        })
-      );
-      marker.position.copy(pos);
-      marker.scale.setScalar(m.size * CAM_DIST * 1.5);
-      marker.renderOrder = 3;
-      this.scene.add(marker);
-      this.moonMarkers[id] = marker;
-    }
-  }
 
   /* ---------------- 标注锚点 ---------------- */
 
