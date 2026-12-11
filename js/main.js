@@ -522,9 +522,21 @@ function closeModal() {
   activeModal = null;
   for (const kind of MODAL_KINDS) {
     const el = modalEl(kind);
+    if (!el) continue;
     el.hidden = true;
     el.setAttribute('aria-hidden', 'true');
   }
+}
+
+/* 手势模式下没有鼠标指针：把关闭方式写在浮层底部，
+   不然用户只能猜（这是"叉不掉"的直接原因）。 */
+for (const kind of MODAL_KINDS) {
+  const el = modalEl(kind);
+  if (!el || el.querySelector('.cmp-hint')) continue;
+  const hint = document.createElement('p');
+  hint.className = 'cmp-hint';
+  hint.textContent = '五指聚拢保持 1 秒 · Esc · 点右上角 × 都能关闭';
+  el.querySelector('.cmp-inner')?.append(hint);
 }
 
 for (const [section, btn] of [
@@ -1174,7 +1186,7 @@ function updateMarks(sceneRef) {  for (const el of els.marks.children) {
   }
 }
 
-/* 手势模式没有 hover：准星靠近可点的标注时，卡片自己亮起来，
+/* 手势模式下没有 hover：准星靠近可点的标注时，卡片自己亮起来，
    否则用户永远不知道那张卡能捏。
    判断用的是"准星到卡片矩形的距离"，不是命中——提前亮，压上去就能捏。 */
 function updateMarkAffordance() {
@@ -1191,6 +1203,20 @@ function updateMarkAffordance() {
     }
     row.el.classList.toggle('near', near);
   }
+}
+
+/* 浮层开着时，准星靠近右上角的 × 也给它一圈高亮：
+   手势模式下这是唯一"看得见"的目标。 */
+function updateCloseAffordance() {
+  if (!activeModal) return;
+  const btn = modalEl(activeModal)?.querySelector('.cmp-close');
+  if (!btn) return;
+  const px = cur.x * view.w;
+  const py = cur.y * view.h;
+  const r = btn.getBoundingClientRect();
+  const dx = Math.max(r.left - px, 0, px - r.right);
+  const dy = Math.max(r.top - py, 0, py - r.bottom);
+  btn.classList.toggle('near', Math.hypot(dx, dy) < 56);
 }
 
 /* ---------------- 三个动作 ---------------- */
@@ -1242,12 +1268,22 @@ function doBack() {
 }
 
 function gestureAction(pose) {
-  // 知识点浮层是模态的：再捏一次关掉，其他手势一律不生效
+  /* 知识点浮层是模态的：只有「五指聚拢」关得掉，其他手势一律不生效。
+     用聚拢而不是捏合，是因为捏合本身就是打开浮层的那一下——
+     手松开再捏，很容易被当成"再点一次"而误关。
+     聚拢要按住 900ms 才确认，是这里最不容易误触的一条。 */
   if (activeModal) {
-    if (pose === 'pinch') {
+    if (pose === 'fist') {
       closeModal();
       cmdLockUntil = performance.now() + 500;
     }
+    return;
+  }
+
+  /* 卫星资料卡同理：手势模式下没有鼠标指针，点不到它那个 × */
+  if (pose === 'fist' && !els.dossier.hidden) {
+    closeDossier();
+    cmdLockUntil = performance.now() + 500;
     return;
   }
 
@@ -1998,6 +2034,7 @@ function tick(now) {
   }
 
   updateMarkAffordance();
+  updateCloseAffordance();
 
   const probe = scene.pickPlanet(px, py);
   overPlanet = !!probe.hit && scene.settledLevel === 0;
@@ -2018,18 +2055,22 @@ function tick(now) {
   els.reticle.classList.toggle('hot', overPlanet || overCloseupTarget);
   els.reticle.classList.toggle('armed', armed && mode === 'hand');
 
-  // 握拳退回要按住，这里给进度反馈，避免"按了不知道有没有用"
+  // 握拳退回 / 浮层关闭都要按住，这里给进度反馈，避免"按了不知道有没有用"
   const holdP =
-    mode === 'hand' && armed && tracker.candidate === 'fist' ? tracker.candidateProgress : 0;
+    mode === 'hand' && (armed || activeModal) && tracker.candidate === 'fist'
+      ? tracker.candidateProgress
+      : 0;
   els.reticle.classList.toggle('holding', holdP > 0.03);
   els.retTag.textContent =
     holdP > 0.03
       ? `保持 ${Math.round(holdP * 100)}%`
-      : armed && mode === 'hand'
-        ? '已解锁'
-        : overPlanet
-          ? '捏合选中'
-          : '';
+      : activeModal
+        ? '五指聚拢关闭'
+        : armed && mode === 'hand'
+          ? '已解锁'
+          : overPlanet
+            ? '捏合选中'
+            : '';
 
   // 标题
   /* 标题：按"当前视图在层链里的位置"取名，不再写死土星 */
