@@ -70,11 +70,12 @@ const SKY_FRAG = /* glsl */ `
 
     /* 天空：地平线附近被尘霾抬亮，往上是天顶色。
        火星的天不是蓝的——是黄褐到灰白的渐变。 */
-    float t = pow(clamp(up, 0.0, 1.0), 0.55);
+    // 火星的尘霾把天空梯度抹得很平：指数比地球大得多
+    float t = pow(clamp(up, 0.0, 1.0), 0.85);
     vec3 col = mix(uHorizon, uZenith, t);
 
     // 地平线一带的亮带（阳伞散射，真实照片里最亮的就是这一圈）
-    col += uHorizon * exp(-pow(up * 9.0, 2.0)) * 0.22;
+    col += uHorizon * exp(-pow(up * 11.0, 2.0)) * 0.06;
 
     /* 太阳：按真实视直径给一个小而硬的盘。
        pow(cosA, K) 的半高全宽 ≈ 2*sqrt(ln2/K) 弧度；
@@ -224,7 +225,7 @@ const GROUND_FRAG = /* glsl */ `
     float g1 = texture2D(uDetailAlb, p / uDetailTile).r;
     float g2 = texture2D(uDetailAlb, p / (uDetailTile * 4.3) + vec2(0.29, 0.58)).r;
     float grain = mix(g1, g2, 0.45);
-    vec3 col = base * (0.45 + 1.15 * grain);
+    vec3 col = base * (0.30 + 1.45 * grain);
 
     // 水面：深蓝、压掉颗粒、加一层细波高光
     if (water > 0.001) {
@@ -840,7 +841,7 @@ export class GroundScene {
         const a = Math.random() * Math.PI * 2;
         const s = cls.rMin + Math.random() * (cls.rMax - cls.rMin);
         // 埋掉下半截，看起来是从土里长出来的（不是浮在地上）
-        const sink = s * (0.05 + Math.random() * 0.22);
+        const sink = -s * (0.18 + Math.random() * 0.30);
         dummy.position.set(Math.cos(a) * rr, sink, Math.sin(a) * rr);
         dummy.rotation.set(Math.random() * 0.6, Math.random() * Math.PI * 2, Math.random() * 0.6);
         dummy.scale.set(s * (0.8 + Math.random() * 0.5), s * (0.6 + Math.random() * 0.6), s);
