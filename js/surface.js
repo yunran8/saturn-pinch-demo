@@ -169,10 +169,12 @@ function makeMoonTexture() {
 /* 卫星：真实视直径只有零点几度，这里放大约 4 倍才看得清、点得中；
    位置按赤道面附近摆，全部放在画面右侧（左侧是资料卡） */
 const MOON_SKY = {
-  titan: { lon: 0.52, lat: 0.32, r: 158000, size: 0.042 },
-  enceladus: { lon: 0.82, lat: 0.08, r: 136000, size: 0.028 },
-  mimas: { lon: 0.30, lat: -0.05, r: 122000, size: 0.024 },
-  iapetus: { lon: 0.62, lat: 0.52, r: 215000, size: 0.026 },
+  // 四颗代表卫星排在环平面附近、同一个半径上：
+  // 这样画面上的大小只由真实半径决定（土卫六最大），名字也不会和球脱开
+  titan: { lon: 0.30, lat: 0.26, r: 160000, size: 0.042 },
+  enceladus: { lon: 0.62, lat: 0.06, r: 160000, size: 0.028 },
+  mimas: { lon: 0.46, lat: -0.14, r: 160000, size: 0.024 },
+  iapetus: { lon: 0.86, lat: 0.34, r: 160000, size: 0.026 },
 };
 
 /* ---------------- 场景 ---------------- */
@@ -685,32 +687,72 @@ export class SurfaceScene {
   }
 
   _buildSkyMoons() {
-    const tex = makeMoonTexture();
     const ringMarkerTex = makeRingMarkerTexture();
     this.moonSprites = {};
     this.moonMarkers = {};
+    const COLORS = {
+      titan: '#d9a866',
+      enceladus: '#eef3f6',
+      mimas: '#cfd3d6',
+      iapetus: '#d8d2c6',
+    };
+    // 本体：真的画成球（受光 + 晨昏线 + 一点边缘光）
+    // 大小按真实半径的平方根压缩：土卫六最大，土卫二/土卫一明显更小，
+    // 但都还看得见、点得到（纯真实比例下土卫二不到 2px）。
+    const RADIUS_KM = { titan: 2575, iapetus: 735, enceladus: 252, mimas: 198 };
+    const TITAN_VIS = 6200; // 土卫六的视觉半径（km，约 18px）
+    const sphereGeo = new THREE.SphereGeometry(1, 40, 28);
     for (const [id, m] of Object.entries(MOON_SKY)) {
-      const sprite = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: tex,
-          color: 0xfff2dc,
-          transparent: true,
-          depthWrite: false,
-          depthTest: false,
-          blending: THREE.AdditiveBlending,
-          opacity: 0.9,
-          fog: false,
-        })
-      );
+      const bodyMat = new THREE.ShaderMaterial({
+        toneMapped: true,
+        uniforms: {
+          uSun: this.uSun,
+          uCol: { value: new THREE.Color(COLORS[id] ?? '#c9c9c9') },
+        },
+        vertexShader: /* glsl */ `
+          varying vec3 vWorld;
+          varying vec3 vNormal;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorld = wp.xyz;
+            vNormal = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          precision highp float;
+          varying vec3 vWorld;
+          varying vec3 vNormal;
+          uniform vec3 uSun, uCol;
+          void main() {
+            vec3 n = normalize(vNormal);
+            vec3 L = normalize(uSun);
+            vec3 V = normalize(cameraPosition - vWorld);
+            float ndl = dot(n, L);
+            float day = smoothstep(-0.10, 0.35, ndl);
+            vec3 col = uCol * (max(ndl, 0.0) * 1.25 + 0.06);
+            // 边缘一点点光，别让黑背景把轮廓吃掉
+            float rim = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 3.0);
+            col += uCol * rim * 0.30 * day;
+            col = mix(col * 0.10, col, day);
+            gl_FragColor = vec4(col, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }
+        `,
+      });
+      const body = new THREE.Mesh(sphereGeo, bodyMat);
+
       const y = Math.sin(m.lat) * m.r * 0.6;
       const rr = Math.cos(m.lat) * m.r;
       const pos = new THREE.Vector3(Math.sin(m.lon) * rr, y, Math.cos(m.lon) * rr);
 
-      sprite.position.copy(pos);
-      sprite.scale.setScalar(m.size * CAM_DIST);
-      sprite.renderOrder = 5;
-      this.scene.add(sprite);
-      this.moonSprites[id] = sprite;
+      body.position.copy(pos);
+      const rel = Math.sqrt((RADIUS_KM[id] ?? 500) / RADIUS_KM.titan);
+      body.scale.setScalar(TITAN_VIS * rel);
+      body.renderOrder = 4;
+      this.scene.add(body);
+      this.moonSprites[id] = body;
 
       // 外面套一圈细环：标出"这颗可以点"，不改变卫星本身的大小
       const marker = new THREE.Sprite(
@@ -721,13 +763,13 @@ export class SurfaceScene {
           depthWrite: false,
           depthTest: false,
           blending: THREE.AdditiveBlending,
-          opacity: 0.42,
+          opacity: 0.36,
           fog: false,
         })
       );
       marker.position.copy(pos);
-      marker.scale.setScalar(m.size * CAM_DIST * 2.0);
-      marker.renderOrder = 4;
+      marker.scale.setScalar(m.size * CAM_DIST * 1.5);
+      marker.renderOrder = 3;
       this.scene.add(marker);
       this.moonMarkers[id] = marker;
     }
