@@ -764,6 +764,52 @@ export class SpaceScene {
     });
 
     this.scene.add(this.planetsGroup);
+
+    // 概览层也用真实影像（vendor/planets/*.jpg，Solar System Scope，CC BY 4.0）
+    this._loadOverviewTextures();
+  }
+
+  /** 给概览层的七颗行星补真实反照率贴图；没加载到就继续用程序化配色 */
+  _loadOverviewTextures() {
+    const FILES = {
+      mercury: 'mercury.jpg',
+      venus: 'venus.jpg',
+      earth: 'earth_atmos_2048.jpg',
+      mars: 'mars.jpg',
+      jupiter: 'jupiter.jpg',
+      uranus: 'uranus.jpg',
+      neptune: 'neptune.jpg',
+    };
+    // 真实影像自带的亮度不一，概览层按行星微调，避免木星过曝、海王星发灰
+    const GAIN = {
+      mercury: 1.0,
+      venus: 0.95,
+      earth: 1.55,
+      mars: 1.0,
+      jupiter: 0.55,
+      uranus: 1.15,
+      neptune: 1.25,
+    };
+    for (const pl of this.planets) {
+      const file = FILES[pl.key];
+      if (!file) continue;
+      const img = new Image();
+      img.onload = () => {
+        const tex = new THREE.Texture(img);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+        pl.mat.uniforms.uAlbedo.value = tex;
+        pl.mat.uniforms.uHasAlbedo.value = 1;
+        pl.mat.uniforms.uTexGain.value = GAIN[pl.key] ?? 1;
+      };
+      img.onerror = () => {
+        /* 缺图就算了，程序化配色还能看 */
+      };
+      img.src = new URL('../vendor/planets/' + file, import.meta.url).href;
+    }
   }
 
   /* ---------- 大小比例 ---------- */

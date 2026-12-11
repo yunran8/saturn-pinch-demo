@@ -58,6 +58,9 @@ const FRAG = /* glsl */ `
   uniform float uSpot;  // 大红斑强度
   uniform float uIce;   // 极冠强度
   uniform float uTime;
+  uniform sampler2D uAlbedo;
+  uniform float uHasAlbedo;
+  uniform float uTexGain;
   uniform float uFade;
 
   ${NOISE_GLSL}
@@ -136,6 +139,14 @@ const FRAG = /* glsl */ `
       // 极区略偏色
       float pole = smoothstep(0.55, 1.0, abs(nL.y));
       albedo = mix(albedo, uColB * 1.05, pole * 0.35);
+    }
+
+    // 有真实影像就直接用（等距圆柱 UV）；没有才用上面那套程序化配色
+    if (uHasAlbedo > 0.5) {
+      float lon = atan(nL.z, nL.x);
+      vec2 uvT = vec2(lon / 6.2831853 + 0.5, 0.5 - lat / 3.14159265);
+      albedo = texture2D(uAlbedo, uvT).rgb * uTexGain;
+      spec = 0.0;
     }
 
     // 昼夜：晨昏线柔一点，夜面留一层很弱的"星空补光"，否则半边全黑像贴片
@@ -262,6 +273,9 @@ export function createPlanetMaterial(def, opts = {}) {
       uIce: { value: ice },
       uTime: { value: 0 },
       uFade: { value: 1 },
+      uAlbedo: { value: null },
+      uHasAlbedo: { value: 0 },
+      uTexGain: { value: 1 },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,

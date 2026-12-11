@@ -90,8 +90,26 @@ function fbm(x, y, octaves = 4) {
   return sum;
 }
 
-function makeGlowTexture(size = 256) {
-  const S = size;
+/* 真实贴图：vendor/planets/saturn.jpg（Solar System Scope，CC BY 4.0）。
+   加载失败就退回程序化云带，画质不会崩。 */
+function loadAlbedoTexture() {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = 8;
+      tex.needsUpdate = true;
+      resolve(tex);
+    };
+    img.onerror = () => resolve(null);
+    img.src = new URL('../vendor/planets/saturn.jpg', import.meta.url).href;
+  });
+}
+
+function makeGlowTexture(size = 256) {  const S = size;
   const cv = document.createElement('canvas');
   cv.width = S;
   cv.height = S;
@@ -315,6 +333,8 @@ export class SurfaceScene {
         uBelt: { value: new THREE.Color(C.belt) },
         uRingIn: { value: R_DRING_IN },
         uRingOut: { value: R_F },
+        uAlbedo: { value: null },
+        uHasAlbedo: { value: 0 },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorld;
@@ -338,6 +358,8 @@ export class SurfaceScene {
         uniform vec3 uSun, uSunCol, uHaze;
         uniform vec3 uHi, uMid, uBelt;
         uniform float uTime, uFlat, uRingIn, uRingOut;
+        uniform sampler2D uAlbedo;
+        uniform float uHasAlbedo;
 
         float hash(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
@@ -372,6 +394,13 @@ export class SurfaceScene {
           float alb = 0.48 + bands * 0.30 + (w1 - 0.5) * 0.34 + (w2 - 0.5) * 0.16;
           vec3 albedo = mix(uBelt, uHi, clamp(alb, 0.0, 1.0));
           albedo = mix(albedo, uMid, 0.3);
+
+          // 有真实影像就用影像：等距圆柱 UV + 一点点噪声，避免看起来像贴了张图
+          if (uHasAlbedo > 0.5) {
+            vec2 uv = vec2(lon / 6.2831853 + 0.5, 0.5 - lat / 3.14159265);
+            vec3 tex = texture2D(uAlbedo, uv).rgb;
+            albedo = mix(tex * (0.96 + (w2 - 0.5) * 0.10), uMid, 0.05);
+          }
 
           vec3 L = normalize(uSun);
           vec3 V = normalize(cameraPosition - vWorld);
@@ -423,6 +452,15 @@ export class SurfaceScene {
     this.planet = new THREE.Mesh(geo, mat);
     this.planet.frustumCulled = false;
     this.scene.add(this.planet);
+
+    // 异步换成真实影像；没加载到就继续用程序化云带
+    this._albedo = null;
+    loadAlbedoTexture().then((tex) => {
+      if (!tex) return;
+      this._albedo = tex;
+      mat.uniforms.uAlbedo.value = tex;
+      mat.uniforms.uHasAlbedo.value = 1;
+    });
   }
 
   /* ---------------- 大气临边 ---------------- */

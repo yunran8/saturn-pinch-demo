@@ -179,6 +179,37 @@ const sunAngleDeg = (au) => 0.533 / au;
 
 /* ---------------- 地球贴图（NASA Blue Marble） ---------------- */
 
+/* 真实影像：vendor/planets/<id>.jpg（Solar System Scope，CC BY 4.0）。
+   有就用真图，没有（或加载失败）才退回 Worker 合成的程序化表面。 */
+const REAL_TEX = {
+  mercury: 'mercury.jpg',
+  venus: 'venus.jpg',
+  mars: 'mars.jpg',
+  jupiter: 'jupiter.jpg',
+  uranus: 'uranus.jpg',
+  neptune: 'neptune.jpg',
+  saturn: 'saturn.jpg',
+};
+
+function loadRealTexture(id) {
+  const file = REAL_TEX[id];
+  if (!file) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = 8;
+      tex.needsUpdate = true;
+      resolve({ albedo: tex, normal: null, spec: null, stage: 'full', real: true });
+    };
+    img.onerror = () => resolve(null);
+    img.src = new URL('../vendor/planets/' + file, import.meta.url).href;
+  });
+}
+
 function loadEarthImages() {
   const base = new URL('../vendor/planets/', import.meta.url);
   return new Promise((resolve, reject) => {
@@ -775,6 +806,27 @@ export class PlanetCloseup {
       this._loadEarth();
       return;
     }
+    // 有真实影像就优先用，合成贴图只作退路
+    if (REAL_TEX[id]) {
+      this._inflight.add(id);
+      loadRealTexture(id).then((entry) => {
+        this._inflight.delete(id);
+        if (!entry) {
+          this._inflight.delete(id);
+          this._requestSynth(id);
+          return;
+        }
+        this._cache.set(id, entry);
+        if (this.currentId === id) this._applyTextures(entry);
+      });
+      return;
+    }
+    this._requestSynth(id);
+  }
+
+  /** 程序化合成（Worker）：真实影像缺失时的退路 */
+  _requestSynth(id) {
+    if (this._cache.has(id) || this._inflight.has(id)) return;
     const cfg = MAP_CFG[id];
     if (!cfg) return;
     this._inflight.add(id);
