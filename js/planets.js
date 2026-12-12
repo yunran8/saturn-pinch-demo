@@ -235,10 +235,10 @@ export const PLANETS = {
           ['没有大气', '所以白天也能看见星'],
         ],
         surfaceMarks: [
-          { anchor: 'earth', label: '地球', value: '挂在月球的天空里，角直径约 1.9°' },
-          { anchor: 'crater', label: '撞击坑', value: '没有大气，四十亿年的坑都留着' },
-          { anchor: 'dust', label: '月壤', value: '细到扎人的玻璃质颗粒' },
-          { anchor: 'night', label: '昼夜温差', value: '−173 ~ 127 °C' },
+          { anchor: 'sky', label: '地球', value: '挂在月球的天空里，角直径约 1.9°' },
+          { anchor: 'haze', label: '撞击坑', value: '没有大气，四十亿年的坑都留着' },
+          { anchor: 'ground', label: '月壤', value: '细到扎人的玻璃质颗粒' },
+          { anchor: 'far', label: '昼夜温差', value: '−173 ~ 127 °C' },
         ],
       },
     ],
@@ -468,10 +468,10 @@ export const PLANETS = {
           ['潮汐加热', '木星+木卫二木卫三的共振'],
         ],
         surfaceMarks: [
-          { anchor: 'jupiter', label: '木星', value: '天空里的视直径约 19°，太阳系最震撼的天空' },
-          { anchor: 'vent', label: '火山口', value: '硫磺喷发，落回来的是霜' },
-          { anchor: 'sulfur', label: '硫磺平原', value: '黄橙斑块不是土，是硫和二氧化硫' },
-          { anchor: 'temp', label: '地表温度', value: '−143 °C，火山口附近上千度' },
+          { anchor: 'sky', label: '木星', value: '天空里的视直径约 19°，太阳系最震撼的天空' },
+          { anchor: 'haze', label: '火山口', value: '硫磺喷发，落回来的是霜' },
+          { anchor: 'ground', label: '硫磺平原', value: '黄橙斑块不是土，是硫和二氧化硫' },
+          { anchor: 'far', label: '地表温度', value: '−143 °C，火山口附近上千度' },
         ],
       },
       {
@@ -491,10 +491,10 @@ export const PLANETS = {
           ['表面', '水冰，几乎没起伏'],
         ],
         surfaceMarks: [
-          { anchor: 'jupiter', label: '木星', value: '挂在冰原上空，视直径约 16°' },
-          { anchor: 'crack', label: '冰裂纹', value: '潮汐揉出来的线，一条能绕半个球' },
-          { anchor: 'ice', label: '冰壳', value: '最年轻的地方只有几百万年' },
-          { anchor: 'temp', label: '地表温度', value: '约 −160 °C' },
+          { anchor: 'sky', label: '木星', value: '挂在冰原上空，视直径约 16°' },
+          { anchor: 'haze', label: '冰裂纹', value: '潮汐揉出来的线，一条能绕半个球' },
+          { anchor: 'ground', label: '冰壳', value: '最年轻的地方只有几百万年' },
+          { anchor: 'far', label: '地表温度', value: '约 −160 °C' },
         ],
       },
       {
@@ -511,6 +511,12 @@ export const PLANETS = {
           ['特点', '比水星大，唯一有磁场的卫星'],
           ['表面', '老坑地 + 年轻的沟槽地'],
         ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '木星', value: '视直径约 8°（示意放大）' },
+          { anchor: 'haze', label: '地平线', value: '冰岩平原一直铺到天边' },
+          { anchor: 'ground', label: '沟槽地', value: '年轻地壳被拉开后留下的平行沟' },
+          { anchor: 'far', label: '磁场', value: '唯一有自己磁场的卫星' },
+        ],
       },
       {
         id: 'callisto',
@@ -525,6 +531,12 @@ export const PLANETS = {
           ['轨道周期', '16.7 天'],
           ['表面', '撞击坑饱和，几乎没有地质活动'],
           ['意义', '太阳系里最"原始"的表面之一'],
+        ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '木星', value: '视直径约 4°（示意放大）' },
+          { anchor: 'haze', label: '地平线', value: '撞击坑一直排到天边' },
+          { anchor: 'ground', label: '老坑地', value: '四十亿年几乎没变过的原始表面' },
+          { anchor: 'far', label: '撞击坑', value: '太阳系撞击坑最密的地方之一' },
         ],
       },
     ],
@@ -637,6 +649,12 @@ export const PLANETS = {
           ['轨道周期', '8.71 天'],
           ['表面', '冰与岩石，断层崖绵延上千公里'],
         ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '天王星', value: '视直径约 6.5°（示意放大）' },
+          { anchor: 'haze', label: '地平线', value: '冰岩断层崖延伸到天边' },
+          { anchor: 'ground', label: '断层崖', value: '绵延上千公里，高数公里' },
+          { anchor: 'far', label: '温度', value: '约 −203 °C' },
+        ],
       },
       {
         id: 'miranda',
@@ -652,6 +670,12 @@ export const PLANETS = {
           ['标志', '维罗纳断崖，高约 20 km'],
           ['表面', '几种完全不同的地形拼在一起'],
         ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '天王星', value: '视直径约 18°（示意放大）' },
+          { anchor: 'haze', label: '地平线', value: '几种完全不同的地形拼在一起' },
+          { anchor: 'ground', label: '维罗纳断崖', value: '高约 20 km，太阳系最高的已知陡壁' },
+          { anchor: 'far', label: '温度', value: '约 −187 °C' },
+        ],
       },
       {
         id: 'ariel',
@@ -666,6 +690,12 @@ export const PLANETS = {
           ['轨道周期', '2.52 天'],
           ['表面', '最年轻、最亮，沟槽密布'],
         ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '天王星', value: '视直径约 15°（示意放大）' },
+          { anchor: 'haze', label: '地平线', value: '天王星卫星里最亮的冰面' },
+          { anchor: 'ground', label: '沟槽冰面', value: '流冰留下的沟槽密布' },
+          { anchor: 'far', label: '温度', value: '约 −213 °C' },
+        ],
       },
       {
         id: 'oberon',
@@ -679,6 +709,12 @@ export const PLANETS = {
           ['半径', '761 km'],
           ['轨道周期', '13.5 天'],
           ['表面', '老坑地，坑底有暗色沉积'],
+        ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '天王星', value: '视直径约 5°（示意放大）' },
+          { anchor: 'haze', label: '地平线', value: '老坑地一直铺到天边' },
+          { anchor: 'ground', label: '坑底暗色沉积', value: '坑底有暗色物质' },
+          { anchor: 'far', label: '温度', value: '约 −203 °C' },
         ],
       },
     ],
@@ -794,10 +830,10 @@ export const PLANETS = {
           ['喷泉', '旅行者 2 号拍到氮气喷柱'],
         ],
         surfaceMarks: [
-          { anchor: 'neptune', label: '海王星', value: '挂在天空里，视直径约 8°' },
-          { anchor: 'ice', label: '氮冰', value: '−235 °C，表面还在缓慢翻新' },
-          { anchor: 'geyser', label: '氮气喷泉', value: '喷到 8 km 高，旅行者 2 号拍到' },
-          { anchor: 'orbit', label: '逆行', value: '轨道方向和海王星自转相反' },
+          { anchor: 'sky', label: '海王星', value: '挂在天空里，视直径约 8°' },
+          { anchor: 'haze', label: '氮冰', value: '−235 °C，表面还在缓慢翻新' },
+          { anchor: 'ground', label: '氮气喷泉', value: '喷到 8 km 高，旅行者 2 号拍到' },
+          { anchor: 'far', label: '逆行', value: '轨道方向和海王星自转相反' },
         ],
       },
       {
@@ -813,6 +849,12 @@ export const PLANETS = {
           ['轨道周期', '1.12 天'],
           ['形状', '不规则，接近流体的极限'],
         ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '海王星', value: '视直径约 20°（示意放大）' },
+          { anchor: 'haze', label: '地平线', value: '轮廓不规则，像个土豆' },
+          { anchor: 'ground', label: '坑原', value: '接近流体极限的土豆状天体' },
+          { anchor: 'far', label: '温度', value: '约 −220 °C' },
+        ],
       },
       {
         id: 'nereid',
@@ -826,6 +868,12 @@ export const PLANETS = {
           ['平均半径', '170 km'],
           ['轨道周期', '360 天'],
           ['轨道偏心率', '0.75（极高）'],
+        ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '海王星', value: '挂在天边，示意放大' },
+          { anchor: 'haze', label: '地平线', value: '冰岩表面，几乎没有大气' },
+          { anchor: 'ground', label: '地表', value: '细尘与冰，起伏很小' },
+          { anchor: 'far', label: '轨道', value: '偏心率 0.75，太阳系最扁的卫星轨道之一' },
         ],
       },
     ],
@@ -1101,6 +1149,12 @@ export const PLANETS = {
           ['表面', '纯水冰'],
           ['已知', '南极冰喷泉'],
         ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '土星', value: '视直径约 24°（示意放大）' },
+          { anchor: 'haze', label: '地平线', value: '纯水冰表面，反照率接近 1' },
+          { anchor: 'ground', label: '南极冰喷泉', value: '水汽与冰粒喷到数百公里高' },
+          { anchor: 'far', label: 'E 环', value: '喷出来的冰粒喂出了土星 E 环' },
+        ],
       },
       {
         id: 'mimas',
@@ -1116,6 +1170,12 @@ export const PLANETS = {
           ['标志', '赫歇尔坑（约 130 km）'],
           ['表面', '水冰，布满撞击坑'],
         ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '土星', value: '视直径约 30°（示意放大）' },
+          { anchor: 'haze', label: '地平线', value: '冰原上全是撞击坑' },
+          { anchor: 'ground', label: '赫歇尔坑', value: '直径约 130 km，占卫星直径三分之一' },
+          { anchor: 'far', label: '温度', value: '约 −200 °C' },
+        ],
       },
       {
         id: 'iapetus',
@@ -1130,6 +1190,12 @@ export const PLANETS = {
           ['轨道周期', '79.3 天'],
           ['反照率', '0.05 / 0.5（两半球差 10 倍）'],
           ['标志', '赤道山脊'],
+        ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '土星', value: '视直径约 2°（示意放大）' },
+          { anchor: 'haze', label: '地平线', value: '一黑一白的分界就在远处' },
+          { anchor: 'ground', label: '暗面', value: '有机尘埃覆盖，反照率只有 0.05' },
+          { anchor: 'far', label: '赤道山脊', value: '高约 13 km，绕了半圈' },
         ],
       },
     ],

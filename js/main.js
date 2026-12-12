@@ -1275,8 +1275,18 @@ function applyView(next) {
       const g = getGround(groundKey);
       g.resize();
       g.activate();
-      // 卫星支线挂这颗卫星自己的地表标注；行星地表才挂母星的标注
-      buildMarks(groundPinned ? groundMoon?.surfaceMarks ?? [] : activePlanet?.ground?.marks ?? []);
+      // 卫星支线挂这颗卫星自己的地表标注；行星地表才挂母星的标注。
+      // 通用 GroundScene 只有 sky/haze/ground/far 四个锚点；旧数据里还留着
+      // jupiter/vent/crater 这类语义锚点，按顺序落到四个可视位置，别让标注"有数据但全隐藏"。
+      const GROUND_MARK_KEYS = ['sky', 'haze', 'ground', 'far'];
+      const picked = groundPinned ? groundMoon?.surfaceMarks ?? [] : activePlanet?.ground?.marks ?? [];
+      buildMarks(
+        picked.map((m, i) => (
+          GROUND_MARK_KEYS.includes(m.anchor)
+            ? m
+            : { ...m, anchor: GROUND_MARK_KEYS[i % GROUND_MARK_KEYS.length] }
+        ))
+      );
     }
   } else if (next === 'titan' && titanMoon) {
     titan.resize();

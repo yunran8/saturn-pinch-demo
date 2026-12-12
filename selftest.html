@@ -380,6 +380,20 @@ try {
     assert('37 卫星资料字段齐全', allMoons.length >= 12 && noFields.length === 0,
       `${allMoons.length} 颗，缺字段 ${noFields.length} 颗`);
     assert('38 有地表的卫星都能进去', noGround.length === 0, '缺配置：' + noGround.map((x) => x.m.id).join(','));
+
+    /* 有地表的卫星必须有 3–5 条可显示的地表标注（土卫六走 titan.js 自己的场景，单独守）。
+       2026-12-12 用户报"任何卫星进去都没资料"——根因是旧数据用了 GroundScene
+       没有的锚点（jupiter/vent/...），标注全部 project 成不可见。 */
+    const groundMoons = allMoons.filter(({ m }) => m.hasSurface && m.id !== 'titan');
+    const noMarks = groundMoons.filter(({ m }) => {
+      const sm = m.surfaceMarks ?? [];
+      return !(sm.length >= 3 && sm.length <= 5 && sm.every((x) => x.anchor && x.label && x.value));
+    });
+    assert(
+      '38b 所有有地表的卫星都有 3–5 条地表标注',
+      groundMoons.length >= 16 && noMarks.length === 0,
+      `共 ${groundMoons.length} 颗，缺标注：${noMarks.map(({ m }) => m.id).join(',') || '无'}`
+    );
   } catch (e) {
     assert('35 八颗行星都有层表', false, String(e && e.message ? e.message : e));
   }
