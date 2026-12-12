@@ -218,6 +218,33 @@ try {
     `得到 ${titanMoon?.surfaceMarks?.length} 条`
   );
 
+  /* ---------------- 火星的两颗卫星：知识标注 ---------------- */
+  const marsMoons = getPlanet('mars')?.moons ?? [];
+  const marsMoonBad = marsMoons.filter((m) => {
+    const sm = m.surfaceMarks ?? [];
+    return !(sm.length >= 3 && sm.length <= 5 && sm.every((x) => x.anchor && x.label && x.value));
+  });
+  assert(
+    '25a 火卫一 / 火卫二地表标注 3–5 条且字段齐全',
+    marsMoons.length === 2 && marsMoonBad.length === 0,
+    `不合格：${marsMoonBad.map((m) => m.id).join(',') || '条数不对'}`
+  );
+  const phobos = marsMoons.find((m) => m.id === 'phobos');
+  const deimos = marsMoons.find((m) => m.id === 'deimos');
+  assert(
+    '25a2 火卫一标注的是"离火星近"而不是母星地表',
+    !!phobos?.surfaceMarks?.some((m) => m.label === '火星') &&
+      !!deimos?.surfaceMarks?.some((m) => m.label === '逃逸速度'),
+    '火卫一/火卫二标注内容不对'
+  );
+  assert(
+    '25a3 火卫一轨道演示数字齐全（周期/半径）',
+    !!phobos?.orbit &&
+      phobos.orbit.marsDayH > phobos.orbit.phobosPeriodH &&
+      phobos.orbit.orbitRadiusKm > phobos.orbit.marsRadiusKm,
+    JSON.stringify(phobos?.orbit)
+  );
+
   /* ---------------- 行星地表的知识标注 ---------------- */
   const groundBad = [];
   for (const p of PLANET_LIST) {
@@ -355,6 +382,32 @@ try {
     assert('38 有地表的卫星都能进去', noGround.length === 0, '缺配置：' + noGround.map((x) => x.m.id).join(','));
   } catch (e) {
     assert('35 八颗行星都有层表', false, String(e && e.message ? e.message : e));
+  }
+
+  /* ---------------- 命中判定：射线 vs 椭球（火卫一/土星共用） ---------------- */
+  try {
+    const { rayEllipsoidAt } = await import('./js/hit-test.js');
+    const origin = { x: 0, y: 0, z: 10 };
+    const dir = { x: 0, y: 0, z: -1 };
+    const center = rayEllipsoidAt(origin, dir, 1, 1, 1);
+    const side = rayEllipsoidAt(origin, { x: 1, y: 0, z: 0 }, 1, 1, 1);
+    const oblate = rayEllipsoidAt({ x: 0, y: 0, z: 10 }, dir, 1, 0.5, 1);
+    assert('39 射线正对球心 = 命中', center.hit === true, JSON.stringify(center));
+    assert('40 射线偏离球体 = 不命中', side.hit === false, JSON.stringify(side));
+    assert('41 扁球仍能命中（土星 rx≠ry）', oblate.hit === true, JSON.stringify(oblate));
+  } catch (e) {
+    assert('39 射线正对球心 = 命中', false, String(e && e.message ? e.message : e));
+  }
+
+  /* ---------------- 画质：1x 屏也要超采样，低档不缩水 ---------------- */
+  try {
+    const Q = await import('./js/quality.js');
+    const hi = Q.pixelRatioFor(Q.TIERS.high);
+    const lo = Q.pixelRatioFor(Q.TIERS.low);
+    assert('42 高画质 1x 屏也有超采样 (≥1.5)', hi >= 1.5, `得到 ${hi}`);
+    assert('43 低画质保持 1.0', Math.abs(lo - 1.0) < 1e-6, `得到 ${lo}`);
+  } catch (e) {
+    assert('42 高画质 1x 屏也有超采样 (≥1.5)', false, String(e && e.message ? e.message : e));
   }
 
 } catch (e) {

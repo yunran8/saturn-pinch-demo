@@ -20,10 +20,19 @@
    ============================================================ */
 
 export const TIERS = {
-  high: { key: 'high', label: '高', pixelRatio: 2.0, rtScale: 1.0, samples: 4, bloom: 0.35, godrays: true },
-  mid:  { key: 'mid',  label: '中', pixelRatio: 1.5, rtScale: 0.85, samples: 2, bloom: 0.35, godrays: false },
-  low:  { key: 'low',  label: '低', pixelRatio: 1.0, rtScale: 0.68, samples: 0, bloom: 0.22, godrays: false },
+  high: { key: 'high', label: '高', pixelRatio: 2.0, minPixelRatio: 1.5, rtScale: 1.0, samples: 4, bloom: 0.35, godrays: true },
+  mid:  { key: 'mid',  label: '中', pixelRatio: 1.5, minPixelRatio: 1.15, rtScale: 0.85, samples: 2, bloom: 0.35, godrays: false },
+  low:  { key: 'low',  label: '低', pixelRatio: 1.0, minPixelRatio: 1.0, rtScale: 0.68, samples: 0, bloom: 0.22, godrays: false },
 };
+
+/** 实际像素比：1x 屏也做一点超采样（高/中档），2x 屏按原生；低档保持 1.0。
+    以前直接 min(devicePixelRatio, 档位上限)，1080p 屏永远只有 1.0，近景/星球边缘会发软。 */
+export function pixelRatioFor(q) {
+  const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+  const floor = Number.isFinite(q?.minPixelRatio) ? q.minPixelRatio : 1;
+  const cap = Number.isFinite(q?.pixelRatio) ? q.pixelRatio : floor;
+  return Math.max(0.5, Math.min(cap, Math.max(dpr, floor)));
+}
 
 export const ORDER = ['low', 'mid', 'high'];
 

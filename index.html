@@ -33,10 +33,13 @@
   <p class="d-one" id="dossierOne"></p>
   <dl class="d-facts" id="dossierFacts"></dl>
   <p class="d-src">数据：NASA NSSDCA 卫星事实表 / Cassini-Huygens</p>
+  <p class="d-hint">五指聚拢保持 1 秒 · 点右上角 × 都能关闭</p>
 </section>
 
 <!-- 土卫六地表：返回云顶 -->
 <button id="backBtn" class="back-btn" hidden>← 返回云顶</button>
+<!-- 卫星地表：打开该卫星的资料卡（火卫一/火卫二等直接落地后也能看卡） -->
+<button id="moonCardBtn" class="back-btn moon-card-btn" hidden>卫星资料</button>
   <div id="specBadge" class="spec-badge" hidden>
     <b>推测剖面</b><span>无人到达 · 按内部结构模型示意</span>
   </div>
@@ -180,6 +183,24 @@
     <div class="wind-body" id="windBody"></div>
 
     <p class="cmp-note" id="windNote"></p>
+  </div>
+</section>
+
+<!-- 火卫一轨道：为什么它从西边升起（点地表「轨道」标注） -->
+<section id="orbit" class="orbit" hidden aria-hidden="true" aria-modal="true" role="dialog"
+  aria-label="火卫一的轨道与火星自转">
+  <div class="cmp-inner">
+    <header class="cmp-head">
+      <div>
+        <p class="cmp-eyebrow">ORBIT · 火卫一</p>
+        <h2 class="cmp-title">一天看它升起两次</h2>
+      </div>
+      <button type="button" id="orbitClose" class="cmp-close" aria-label="关闭">×</button>
+    </header>
+
+    <div class="orbit-body" id="orbitBody"></div>
+
+    <p class="cmp-note" id="orbitNote"></p>
   </div>
 </section>
 
