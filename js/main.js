@@ -85,9 +85,19 @@ const els = {
   dossierName: $('dossierName'),
   dossierOne: $('dossierOne'),
   dossierFacts: $('dossierFacts'),
+  dossierSrc: $('dossierSrc'),
   dossierClose: $('dossierClose'),
   backBtn: $('backBtn'),
   moonCardBtn: $('moonCardBtn'),
+  moonCard: $('moonCard'),
+  moonCardEn: $('moonCardEn'),
+  moonCardTitle: $('moonCardTitle'),
+  moonCardOne: $('moonCardOne'),
+  moonFocus: $('moonFocus'),
+  moonSize: $('moonSize'),
+  moonFacts: $('moonFacts'),
+  moonCardNote: $('moonCardNote'),
+  moonCardClose: $('moonCardClose'),
   scaleSwitch: $('scaleSwitch'),
   scaleNote: $('scaleNote'),
   scaleOpts: document.querySelectorAll('.scale-opt'),
@@ -229,6 +239,8 @@ let groundKey = 'mercury'; // 当前地表是谁：行星 id 或卫星 id
 let groundPinned = false; // true = 从卫星支线进来的（层级不随 p 走）
 let groundStay = 1; // 卫星支线是从第几层进来的
 let groundMoon = null; // 当前地表对应的卫星（点「卫星资料」用）
+let moonModalTarget = null; // 知识卡当前展示哪颗卫星（地表标注 / 右上按钮共用）
+let moonCardFocus = null; // 从哪条「看资料」标注点进来的（点和用按钮打开不一样）
 
 /** 这颗行星的视图链：第 0 层永远是 space */
 function viewChain(id) {
@@ -309,6 +321,9 @@ window.__demo = {
   openDossier,
   closeDossier,
   isDossierOpen: () => !els.dossier.hidden,
+  // 卫星知识卡：验收时直接指定卫星，不用先摆好地表
+  openMoonCard: (m) => openMoonCard(m),
+  getMoonModalTarget: () => moonModalTarget?.id ?? null,
   getCloseup,
   closeup: closeupScene,
   grounds,
@@ -519,7 +534,7 @@ function layoutModal(kind) {
   else if (kind === 'density') layoutDensity();
 }
 
-const MODAL_KINDS = ['size', 'density', 'air', 'ring', 'inside', 'wind', 'orbit'];
+const MODAL_KINDS = ['size', 'density', 'air', 'ring', 'inside', 'wind', 'orbit', 'moon'];
 
 function modalEl(kind) {
   if (kind === 'size') return els.compare;
@@ -528,6 +543,7 @@ function modalEl(kind) {
   if (kind === 'ring') return els.ring;
   if (kind === 'wind') return els.wind;
   if (kind === 'orbit') return els.orbit;
+  if (kind === 'moon') return els.moonCard;
   return els.inside;
 }
 
@@ -541,6 +557,7 @@ function openModal(kind) {
   else if (kind === 'inside') buildInsidePanel(cardPlanet?.below?.inside);
   else if (kind === 'wind') buildWindPanel(cardPlanet?.surface?.wind);
   else if (kind === 'orbit') buildOrbitPanel(groundMoon?.orbit);
+  else if (kind === 'moon') buildMoonPanel(moonModalTarget ?? groundMoon);
   else if (kind === 'size' || kind === 'density') prepareCompare(activePlanet || cardPlanet);
 
   const el = modalEl(kind);
@@ -590,6 +607,7 @@ for (const [section, btn] of [
   [els.ring, els.ringClose],
   [els.wind, els.windClose],
   [els.orbit, els.orbitClose],
+  [els.moonCard, els.moonCardClose],
   [els.inside, els.insideClose],
 ]) {
   btn.addEventListener('click', (e) => {
@@ -1163,14 +1181,22 @@ function buildMarks(marks) {
       if (kind) {
         const tag = document.createElement('span');
         tag.className = 'm-tag';
-        tag.textContent = m.tag || '对比地球';
+        tag.textContent = m.tag || (kind === 'moon' ? '看资料' : '对比地球');
         body.append(tag);
         el.addEventListener('click', (e) => {
           e.stopPropagation();
+          // 地表上的「看资料」永远指当前这颗卫星；土卫六用 titanMoon
+          if (kind === 'moon') {
+            openMoonCard(
+              viewMode === 'titan' ? titanMoon : groundMoon,
+              { label: m.label, value: m.value }
+            );
+            return;
+          }
           openModal(kind);
         });
         // 按钮本身是 0×0 的锚点，命中测试要用里面那张卡片
-        markRows.push({ kind, el, body });
+        markRows.push({ kind, el, body, focus: { label: m.label, value: m.value } });
       }
 
       el.append(dot, line, body);
@@ -1213,7 +1239,16 @@ function applyView(next) {
   // "返回"按钮只给支线（土卫六 / 卫星地表）
   const branch = next === 'titan' || (next === 'ground' && groundPinned);
   els.backBtn.hidden = !branch;
-  if (els.moonCardBtn) els.moonCardBtn.hidden = !branch;
+  if (els.moonCardBtn) {
+    els.moonCardBtn.hidden = !branch;
+    if (branch) {
+      // 这一行在 groundMoon 赋值之前执行，所以直接按 groundKey 找，别读旧值
+      const m = next === 'titan'
+        ? titanMoon
+        : (activePlanet?.moons ?? []).find((x) => x.id === groundKey) ?? groundMoon;
+      els.moonCardBtn.textContent = `知识卡 · ${m?.name ?? '卫星'}`;
+    }
+  }
   if (next === 'titan') els.backBtn.textContent = moonFrom === 'closeup' ? '← 返回近景' : '← 返回云顶';
   if (next === 'ground' && groundPinned) els.backBtn.textContent = '← 返回近景';
 
@@ -1283,23 +1318,36 @@ function applyView(next) {
       // jupiter/vent/crater 这类语义锚点，按顺序落到四个可视位置，别让标注"有数据但全隐藏"。
       const GROUND_MARK_KEYS = ['sky', 'haze', 'ground', 'far'];
       const picked = groundPinned ? groundMoon?.surfaceMarks ?? [] : activePlanet?.ground?.marks ?? [];
-      buildMarks(
-        picked.map((m, i) => (
-          GROUND_MARK_KEYS.includes(m.anchor)
-            ? m
-            : { ...m, anchor: GROUND_MARK_KEYS[i % GROUND_MARK_KEYS.length] }
-        ))
-      );
+      const normalized = picked.map((m, i) => (
+        GROUND_MARK_KEYS.includes(m.anchor)
+          ? m
+          : { ...m, anchor: GROUND_MARK_KEYS[i % GROUND_MARK_KEYS.length] }
+      ));
+      // 卫星地表的每一条标注都能点开知识卡（带这一处的标签），
+      // 已经挂了自己浮层的（火卫一「轨道」）保持原样。
+      if (groundPinned) {
+        for (let i = 0; i < normalized.length; i++) {
+          if (!normalized[i].compare) {
+            normalized[i] = { ...normalized[i], compare: 'moon', tag: '看资料' };
+          }
+        }
+      }
+      buildMarks(normalized);
     }
   } else if (next === 'titan' && titanMoon) {
     titan.resize();
     titan.activate();
-    buildMarks(titanMoon.surfaceMarks ?? []);
+    // 土卫六地表同理：每条标注都能点开知识卡
+    const titanMarks = (titanMoon.surfaceMarks ?? []).map((m) => (
+      m.compare ? m : { ...m, compare: 'moon', tag: '看资料' }
+    ));
+    buildMarks(titanMarks);
   }
   // 真实数据来源牌：火卫一 = USGS/ESA DEM；地球地表 = CC0 实景 360°
   if (els.terrainBadge) {
     const isPhobos = next === 'ground' && groundPinned && groundMoon?.id === 'phobos';
-    const isEarthPano = next === 'ground' && activePlanet?.id === 'earth';
+    // 地球自己的地表才挂 360° 实景牌；从地球进月球时 groundPinned 为 true，不能误挂
+    const isEarthPano = next === 'ground' && !groundPinned && groundKey === 'earth';
     els.terrainBadge.hidden = !(isPhobos || isEarthPano);
     if (isPhobos) {
       if (els.terrainBadgeTitle) els.terrainBadgeTitle.textContent = '实测地形 · USGS / ESA Mars Express';
@@ -1427,6 +1475,12 @@ function openDossier(m) {
   els.dossierEn.textContent = m.en;
   els.dossierName.textContent = m.name;
   els.dossierOne.textContent = m.one;
+  // 每颗卫星的来源不一样：别再让月球顶着 Cassini-Huygens 的出处
+  if (els.dossierSrc) {
+    els.dossierSrc.textContent = m.id === 'titan'
+      ? '数据：NASA NSSDCA 卫星事实表 / Cassini-Huygens'
+      : '数据：NASA NSSDCA 卫星事实表 / IAU 行星命名';
+  }
   els.dossierFacts.replaceChildren(
     ...m.facts.map(([k, v]) => {
       const row = document.createElement('div');
@@ -1443,6 +1497,130 @@ function openDossier(m) {
 
 function closeDossier() {
   if (els.dossier) els.dossier.hidden = true;
+}
+
+/* ---------------- 卫星知识卡 ----------------
+   月球/火卫一这些地表以前只有静态标注，没有可打开的知识卡。
+   现在：地表每一条标注都是「看资料」按钮，右上角也有「知识卡」，
+   两边都打开同一张卡：真实直径条 + 这颗卫星的全部事实。 */
+function moonDiameterKm(m) {
+  // 优先用「直径」事实（月球写的是 3,475 km）；没有就半径 ×2。
+  // 只取第一个数字，避免把「地球的 0.27 倍」里的 0.27 也拼进来。
+  const fact = (m?.facts ?? []).find(([k]) => String(k).includes('直径'));
+  const text = fact ? fact[1] : m?.radius;
+  const match = String(text ?? '').match(/([\d,]+(?:\.\d+)?)/);
+  if (!match) return 0;
+  const v = parseFloat(match[1].replace(/,/g, ''));
+  if (!Number.isFinite(v) || v <= 0) return 0;
+  return fact ? v : v * 2;
+}
+
+function sizeText(pct) {
+  if (pct >= 10) return pct.toFixed(1);
+  if (pct >= 1) return pct.toFixed(1);
+  if (pct >= 0.1) return pct.toFixed(2);
+  return pct.toFixed(3);
+}
+
+function moonSizeRow(label, value, pct, cls = '') {
+  const row = document.createElement('div');
+  row.className = 'moon-size-row';
+
+  const name = document.createElement('b');
+  name.textContent = label;
+
+  const track = document.createElement('span');
+  track.className = 'moon-size-track';
+  const fill = document.createElement('span');
+  fill.className = `moon-size-fill ${cls}`.trim();
+  // 真实比例：小卫星的条只有一两像素，别偷偷放大
+  fill.style.width = `${Math.max(0.4, Math.min(100, pct))}%`;
+  track.append(fill);
+
+  const val = document.createElement('i');
+  val.textContent = value;
+
+  row.append(name, track, val);
+  return row;
+}
+
+function buildMoonPanel(m) {
+  if (!m) {
+    els.moonCardEn.textContent = 'MOON FILE';
+    els.moonCardTitle.textContent = '卫星知识卡';
+    els.moonCardOne.textContent = '这颗卫星还没有资料。';
+    if (els.moonFocus) {
+      els.moonFocus.replaceChildren();
+      els.moonFocus.hidden = true;
+    }
+    els.moonSize.replaceChildren();
+    els.moonFacts.replaceChildren();
+    els.moonCardNote.textContent = '数据来源：NASA NSSDCA 卫星事实表';
+    return;
+  }
+
+  els.moonCardEn.textContent = `${m.en || 'MOON'} · 卫星档案`;
+  els.moonCardTitle.textContent = m.name;
+  els.moonCardOne.textContent = m.one || '';
+
+  // 从地表某条标注点进来时，先把这一处的问题贴在卡片最上面
+  if (els.moonFocus) {
+    if (moonCardFocus?.label) {
+      const key = document.createElement('span');
+      key.className = 'mf-k';
+      key.textContent = '标注';
+      const label = document.createElement('b');
+      label.textContent = moonCardFocus.label;
+      const value = document.createElement('span');
+      value.textContent = moonCardFocus.value || '';
+      els.moonFocus.replaceChildren(key, label, value);
+      els.moonFocus.hidden = false;
+    } else {
+      els.moonFocus.replaceChildren();
+      els.moonFocus.hidden = true;
+    }
+  }
+
+  const dia = moonDiameterKm(m);
+  if (dia > 0) {
+    const pct = (dia / EARTH_KM) * 100; // EARTH_KM = 12,756 km
+    els.moonSize.replaceChildren(
+      moonSizeRow(
+        m.name,
+        `${Math.round(dia).toLocaleString('en-US')} km · 地球的 ${sizeText(pct)}%`,
+        pct
+      ),
+      moonSizeRow('地球', `${EARTH_KM.toLocaleString('en-US')} km · 100%`, 100, 'earth')
+    );
+  } else {
+    els.moonSize.replaceChildren();
+  }
+
+  els.moonFacts.replaceChildren(
+    ...(m.facts ?? []).map(([k, v]) => {
+      const row = document.createElement('div');
+      row.className = 'mf-row';
+      const dt = document.createElement('dt');
+      dt.textContent = k;
+      const dd = document.createElement('dd');
+      dd.textContent = v;
+      row.append(dt, dd);
+      return row;
+    })
+  );
+
+  const parent = activePlanet?.name ? `绕${activePlanet.name}运行 · ` : '';
+  els.moonCardNote.textContent =
+    `${parent}直径对比按真实比例 · 数据来源：NASA NSSDCA 卫星事实表 / IAU 行星命名`;
+}
+
+function openMoonCard(m, focus = null) {
+  moonModalTarget = m ?? (viewMode === 'titan' ? titanMoon : groundMoon);
+  if (!moonModalTarget) return;
+  moonCardFocus = focus;
+  // 完整知识卡打开时先收起右侧小资料卡，免得背后叠一层
+  closeDossier();
+  openModal('moon');
 }
 
 /* 进入某一层时闪一下的颜色：按目标行星的大气色给，别让天王星/海王星
@@ -1635,7 +1813,12 @@ function gestureAction(pose) {
       if (row.el.classList.contains('hide')) continue;
       const r = row.body.getBoundingClientRect();
       if (px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) {
-        openModal(row.kind);
+        if (row.kind === 'moon') {
+          // 手势捏合和鼠标点击走同一个入口，否则会丢掉「刚才点的是哪一处」
+          openMoonCard(viewMode === 'titan' ? titanMoon : groundMoon, row.focus);
+        } else {
+          openModal(row.kind);
+        }
         cmdLockUntil = performance.now() + 500;
         return;
       }
@@ -2279,7 +2462,7 @@ els.backBtn.addEventListener('click', (e) => {
 els.moonCardBtn?.addEventListener('click', (e) => {
   e.stopPropagation();
   const m = viewMode === 'titan' ? titanMoon : groundMoon;
-  if (m) openDossier(m);
+  if (m) openMoonCard(m);
 });
 
 /* ---------------- 主循环 ---------------- */

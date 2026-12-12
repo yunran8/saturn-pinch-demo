@@ -235,6 +235,53 @@ async function main() {
     console.log('earthPano:', JSON.stringify(earth));
     await shot('earth-surface.png');
 
+    // 4c. 月球知识卡：落地自动亮小卡；地表最后一处「看资料」打开完整卡
+    await navigate(`${BASE}/?auto=mouse&ground=moon&static=1`, 3800);
+    const moonCard = await ev(`(() => {
+      const dossier = document.getElementById('dossier');
+      const marks = [...document.querySelectorAll('#marks .mark')];
+      const out = {
+        dossierOpen: !dossier.hidden,
+        dossierName: document.getElementById('dossierName').textContent,
+        source: document.getElementById('dossierSrc').textContent,
+        button: document.getElementById('moonCardBtn').textContent,
+        marks: marks.map((e) => ({
+          tag: e.querySelector('.m-tag')?.textContent ?? '',
+          type: e.tagName,
+        })),
+        earthBadge: !document.getElementById('terrainBadge').hidden,
+      };
+      marks[0]?.click();
+      const fill = document.querySelector('#moonCard .moon-size-fill');
+      out.modal = __demo.getActiveModal();
+      out.target = __demo.getMoonModalTarget();
+      out.title = document.getElementById('moonCardTitle').textContent;
+      out.focus = document.getElementById('moonFocus').textContent.replace(/\\s+/g, ' ').trim();
+      out.focusHidden = document.getElementById('moonFocus').hidden;
+      out.facts = document.querySelectorAll('#moonCard .mf-row').length;
+      out.sizeRows = [...document.querySelectorAll('#moonCard .moon-size-row')]
+        .map((e) => e.textContent.replace(/\\s+/g, ' ').trim());
+      out.fillWidth = fill?.getBoundingClientRect().width ?? 0;
+      out.dossierClosed = dossier.hidden;
+      return out;
+    })()`);
+    report.checks.moonCard = moonCard;
+    console.log('moonCard:', JSON.stringify(moonCard));
+    await shot('moon-card.png');
+
+    const moonGesture = await ev(`(() => {
+      const r = { open: __demo.getActiveModal() };
+      __demo.gestureAction('pinch');
+      r.pinch = __demo.getActiveModal();
+      __demo.gestureAction('open');
+      r.openHand = __demo.getActiveModal();
+      __demo.gestureAction('fist');
+      r.fist = __demo.getActiveModal();
+      return r;
+    })()`);
+    report.checks.moonGesture = moonGesture;
+    console.log('moonGesture:', JSON.stringify(moonGesture));
+
     // 5. 手势：浮层/卫星卡都只认五指聚拢
     await ev(`__demo.closeModal(); __demo.closeDossier();`);
     const gesture = await ev(`(() => {
@@ -279,6 +326,18 @@ async function main() {
       ['earth 4 marks', (earth?.marks?.length ?? 0) === 4],
       ['earth panorama badge', earth?.badgeVisible === true],
       ['earth panorama source', String(earth?.badgeTitle ?? '').includes('Blender')],
+      ['moon no auto dossier', moonCard?.dossierOpen === false],
+      ['moon 4 marks all clickable', (moonCard?.marks?.length ?? 0) === 4 && (moonCard?.marks ?? []).every((m) => m.type === 'BUTTON' && m.tag === '看资料')],
+      ['moon source not Cassini', String(moonCard?.source ?? '').includes('NASA') && !String(moonCard?.source ?? '').includes('Cassini')],
+      ['moon card button', String(moonCard?.button ?? '').includes('月球')],
+      ['moon mark focus', moonCard?.focusHidden === false && String(moonCard?.focus ?? '').includes('地球')],
+      ['moon card modal', moonCard?.modal === 'moon' && moonCard?.target === 'moon'],
+      ['moon card title', moonCard?.title === '月球'],
+      ['moon card 10 facts', moonCard?.facts === 10],
+      ['moon card size bars', (moonCard?.sizeRows?.length ?? 0) === 2 && (moonCard?.fillWidth ?? 0) > 1],
+      ['moon no earth pano badge', moonCard?.earthBadge === false],
+      ['moon card closes on fist', moonGesture?.fist === null],
+      ['moon card keeps on pinch', moonGesture?.pinch === 'moon' && moonGesture?.openHand === 'moon'],
       ['gesture modal pinch', gesture?.modalKeepsOnPinch === true],
       ['gesture modal open', gesture?.modalKeepsOnOpen === true],
       ['gesture modal fist', gesture?.modalClosesOnFist === true],

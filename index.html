@@ -32,14 +32,14 @@
   <h2 class="d-name" id="dossierName">土卫六</h2>
   <p class="d-one" id="dossierOne"></p>
   <dl class="d-facts" id="dossierFacts"></dl>
-  <p class="d-src">数据：NASA NSSDCA 卫星事实表 / Cassini-Huygens</p>
+  <p class="d-src" id="dossierSrc">数据：NASA NSSDCA 卫星事实表</p>
   <p class="d-hint">五指聚拢保持 1 秒 · 点右上角 × 都能关闭</p>
 </section>
 
 <!-- 土卫六地表：返回云顶 -->
 <button id="backBtn" class="back-btn" hidden>← 返回云顶</button>
-<!-- 卫星地表：打开该卫星的资料卡（火卫一/火卫二等直接落地后也能看卡） -->
-<button id="moonCardBtn" class="back-btn moon-card-btn" hidden>卫星资料</button>
+<!-- 卫星地表：打开该卫星的完整知识卡（火卫一/火卫二等直接落地后也能看卡） -->
+<button id="moonCardBtn" class="back-btn moon-card-btn" hidden>知识卡</button>
 <div id="terrainBadge" class="terrain-badge" hidden>
   <b id="terrainBadgeTitle">实测地形 · USGS / ESA Mars Express</b>
   <span id="terrainBadgeNote">DEM 100 m + SRC 影像 12 m，裁 Stickney 坑；近景颗粒为程序化补足</span>
@@ -187,6 +187,26 @@
     <div class="wind-body" id="windBody"></div>
 
     <p class="cmp-note" id="windNote"></p>
+  </div>
+</section>
+
+<!-- 卫星知识卡：点地表任意「看资料」标注，或右上「知识卡 · 卫星名」打开 -->
+<section id="moonCard" class="moon-card" hidden aria-hidden="true" aria-modal="true" role="dialog"
+  aria-label="卫星知识卡">
+  <div class="cmp-inner">
+    <header class="cmp-head">
+      <div>
+        <p class="cmp-eyebrow" id="moonCardEn">MOON FILE</p>
+        <h2 class="cmp-title" id="moonCardTitle">月球</h2>
+      </div>
+      <button type="button" id="moonCardClose" class="cmp-close" aria-label="关闭">×</button>
+    </header>
+
+    <p class="moon-one" id="moonCardOne"></p>
+    <div class="moon-focus" id="moonFocus" hidden></div>
+    <div class="moon-size" id="moonSize"></div>
+    <dl class="moon-facts" id="moonFacts"></dl>
+    <p class="cmp-note" id="moonCardNote">数据来源：NASA NSSDCA 卫星事实表</p>
   </div>
 </section>
 

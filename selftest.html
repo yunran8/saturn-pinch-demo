@@ -395,6 +395,15 @@ try {
       `共 ${groundMoons.length} 颗，缺标注：${noMarks.map(({ m }) => m.id).join(',') || '无'}`
     );
 
+    /* 卫星知识卡：每颗地表卫星至少 3 条事实；月球是用户点名的重点，至少 8 条 */
+    const thinCards = groundMoons.filter(({ m }) => (m.facts ?? []).length < 3);
+    const moonFacts = allMoons.find(({ m }) => m.id === 'moon')?.m.facts ?? [];
+    assert(
+      '38e 卫星知识卡事实齐全（月球 ≥ 8 条）',
+      thinCards.length === 0 && moonFacts.length >= 8,
+      `缺事实：${thinCards.map(({ m }) => m.id).join(',') || '无'}；月球 ${moonFacts.length} 条`
+    );
+
     /* 火卫一是唯一用真实 USGS/ESA DEM 的地表：配置和来源必须对得上 */
     const hf = L.GROUND_CFG.phobos?.heightfield;
     assert(
