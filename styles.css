@@ -500,10 +500,16 @@ body.ground #vignette { background: none; }
   font-size: 17px;
   line-height: 1;
   cursor: pointer;
-  transition: border-color 0.18s ease, color 0.18s ease;
+  transition: border-color 0.18s ease, color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
 }
 .cmp-close:hover { border-color: rgba(240, 201, 135, 0.55); color: var(--gold); }
-
+/* 手势模式：准星靠近时亮起来，告诉用户"这里能关" */
+.cmp-close.near {
+  border-color: rgba(240, 201, 135, 0.95);
+  color: var(--gold);
+  transform: scale(1.08);
+  box-shadow: 0 0 0 4px rgba(240, 201, 135, 0.12);
+}
 .cmp-stage {
   flex: 1;
   min-height: min(52vh, 460px);

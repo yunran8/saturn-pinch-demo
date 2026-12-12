@@ -547,9 +547,21 @@ function closeModal() {
   activeModal = null;
   for (const kind of MODAL_KINDS) {
     const el = modalEl(kind);
+    if (!el) continue;
     el.hidden = true;
     el.setAttribute('aria-hidden', 'true');
   }
+}
+
+/* 手势模式下没有鼠标指针：把关闭方式写在浮层底部，
+   不然用户只能猜（这是"叉不掉"的直接原因）。 */
+for (const kind of MODAL_KINDS) {
+  const el = modalEl(kind);
+  if (!el || el.querySelector('.cmp-hint')) continue;
+  const hint = document.createElement('p');
+  hint.className = 'cmp-hint';
+  hint.textContent = '五指聚拢保持 1 秒 · Esc · 点右上角 × 都能关闭';
+  el.querySelector('.cmp-inner')?.append(hint);
 }
 
 for (const [section, btn] of [
@@ -1373,7 +1385,7 @@ function updateMarks(sceneRef) {  for (const el of els.marks.children) {
   }
 }
 
-/* 手势模式没有 hover：准星靠近可点的标注时，卡片自己亮起来，
+/* 手势模式下没有 hover：准星靠近可点的标注时，卡片自己亮起来，
    否则用户永远不知道那张卡能捏。
    判断用的是"准星到卡片矩形的距离"，不是命中——提前亮，压上去就能捏。 */
 function updateMarkAffordance() {
@@ -1390,6 +1402,20 @@ function updateMarkAffordance() {
     }
     row.el.classList.toggle('near', near);
   }
+}
+
+/* 浮层开着时，准星靠近右上角的 × 也给它一圈高亮：
+   手势模式下这是唯一"看得见"的目标。 */
+function updateCloseAffordance() {
+  if (!activeModal) return;
+  const btn = modalEl(activeModal)?.querySelector('.cmp-close');
+  if (!btn) return;
+  const px = cur.x * view.w;
+  const py = cur.y * view.h;
+  const r = btn.getBoundingClientRect();
+  const dx = Math.max(r.left - px, 0, px - r.right);
+  const dy = Math.max(r.top - py, 0, py - r.bottom);
+  btn.classList.toggle('near', Math.hypot(dx, dy) < 56);
 }
 
 /* ---------------- 三个动作 ---------------- */
@@ -2227,6 +2253,7 @@ function tick(now) {
   }
 
   updateMarkAffordance();
+  updateCloseAffordance();
 
   const probe = scene.pickPlanet(px, py);
   overPlanet = !!probe.hit && scene.settledLevel === 0;
