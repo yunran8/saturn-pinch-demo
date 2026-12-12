@@ -40,6 +40,7 @@ const els = {
   hintbar: $('hintbar'),
   hint: $('hint'),
   specBadge: $('specBadge'),
+  terrainBadge: $('terrainBadge'),
   panel: $('panel'),
   cam: $('cam'),
   skel: $('skel'),
@@ -1292,6 +1293,10 @@ function applyView(next) {
     titan.resize();
     titan.activate();
     buildMarks(titanMoon.surfaceMarks ?? []);
+  }
+  // 只有火卫一用的是 USGS/ESA 真实 DEM；别让其它程序化地表挂这个来源
+  if (els.terrainBadge) {
+    els.terrainBadge.hidden = !(next === 'ground' && groundPinned && groundMoon?.id === 'phobos');
   }
   pulseTitle();
 }

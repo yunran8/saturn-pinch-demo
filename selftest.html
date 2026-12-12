@@ -394,6 +394,14 @@ try {
       groundMoons.length >= 16 && noMarks.length === 0,
       `共 ${groundMoons.length} 颗，缺标注：${noMarks.map(({ m }) => m.id).join(',') || '无'}`
     );
+
+    /* 火卫一是唯一用真实 USGS/ESA DEM 的地表：配置和来源必须对得上 */
+    const hf = L.GROUND_CFG.phobos?.heightfield;
+    assert(
+      '38c 火卫一地表使用 USGS/ESA 真实 DEM',
+      !!hf && !!hf.dem && !!hf.albedo && hf.radiusM === 11100 && hf.widthM > 20000,
+      JSON.stringify(hf)
+    );
   } catch (e) {
     assert('35 八颗行星都有层表', false, String(e && e.message ? e.message : e));
   }

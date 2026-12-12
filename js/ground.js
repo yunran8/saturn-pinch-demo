@@ -103,9 +103,13 @@ const SKY_FRAG = /* glsl */ `
     }
 
     if (uStars > 0.001 && up > 0.02) {
-      vec3 q = floor(d * 240.0);
-      float r = h21(q.xy + q.z);
-      col += vec3(0.9, 0.94, 1.0) * step(0.996, r) * uStars;
+      // 按星点中心做圆形衰减；floor 直接取格子会得到一块块方点
+      vec3 q = d * 240.0;
+      vec3 cell = floor(q);
+      vec2 f = fract(q.xy) - 0.5;
+      float r = h21(cell.xy + cell.z);
+      float star = step(0.996, r) * smoothstep(0.48, 0.06, length(f));
+      col += vec3(0.9, 0.94, 1.0) * star * uStars;
     }
 
     gl_FragColor = vec4(col, 1.0);
@@ -427,7 +431,11 @@ const BODY_FRAG = /* glsl */ `
     vec3 L = normalize(uSunDir);
     vec3 alb = uColorA;
     if (uHasMap > 0.5) {
-      alb = pow(texture2D(uMap, vUv2).rgb, vec3(2.2));
+      // 贴图是 SRGB 纹理：WebGL2 采样时已经是线性，不要再 pow(2.2)
+      vec3 t = texture2D(uMap, vUv2).rgb;
+      // 等距圆柱图本身偏艳；略微去饱和，避免火星变成一块红布
+      float l = dot(t, vec3(0.299, 0.587, 0.114));
+      alb = mix(vec3(l), t, 0.74);
     } else if (uBands > 0.001) {
       float lat = asin(clamp(nL.y, -1.0, 1.0));
       float w = fbm2(vec2(lat * uBands, 1.0)) - 0.5;
@@ -436,8 +444,70 @@ const BODY_FRAG = /* glsl */ `
     }
     float ndl = dot(nL, L);
     float day = smoothstep(-0.15, 0.25, ndl);
-    vec3 col = alb * (uSunCol * max(ndl, 0.0) * uGain + vec3(0.02, 0.025, 0.035));
+    vec3 col = alb * (uSunCol * max(ndl, 0.0) * uGain + vec3(0.055, 0.05, 0.048));
     col = mix(col * 0.05, col, day);
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+/* ---------------- 真实地形（火卫一：USGS/ESA 数据） ---------------- */
+
+const HF_VERT = /* glsl */ `
+  varying vec3 vWorld;
+  varying vec3 vNormalW;
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorld = wp.xyz;
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const HF_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec3 vWorld;
+  varying vec3 vNormalW;
+  varying vec2 vUv;
+  uniform sampler2D uAlbedo;
+  uniform float uHasAlbedo;
+  uniform vec3 uSunDir, uSunCol;
+  uniform float uGain, uAmbient;
+
+  ${NOISE_GLSL}
+
+  void main() {
+    /* 真实影像（USGS Mars Express SRC 12m 拼接）是灰度；
+       压暗、去饱和成火卫一的深灰风化层，再加入米级颗粒。 */
+    vec3 alb = vec3(0.155, 0.148, 0.140);
+    if (uHasAlbedo > 0.5) {
+      vec3 t = texture2D(uAlbedo, vUv).rgb;
+      // SRGB 纹理采样已是线性，别再 pow(2.2)（会把地表压暗一整档）
+      alb = t * vec3(0.42, 0.40, 0.37);
+    }
+    float g1 = fbm2(vWorld.xz * 0.12) - 0.5;
+    float g2 = fbm2(vWorld.xz * 0.62 + 11.0) - 0.5;
+    alb *= 1.0 + g1 * 0.20 + g2 * 0.08;
+
+    vec3 n = normalize(vNormalW);
+    // DEM 只有约 100 m/px，近处补一层十米级风化层微起伏（别做太密，会像水波）
+    vec2 p = vWorld.xz;
+    float e = 6.0;
+    float h0 = fbm2(p * 0.10);
+    float hx = fbm2((p + vec2(e, 0.0)) * 0.10);
+    float hz = fbm2((p + vec2(0.0, e)) * 0.10);
+    n = normalize(n + vec3(-(hx - h0) * 0.65, 0.0, -(hz - h0) * 0.65));
+
+    vec3 L = normalize(uSunDir);
+    float ndl = dot(n, L);
+    // 没有大气：晨昏线是硬的；夜面只留极弱补光
+    float day = smoothstep(-0.02, 0.08, ndl);
+    vec3 col = alb * (uSunCol * max(ndl, 0.0) * uGain + vec3(uAmbient));
+    col *= mix(0.015, 1.0, day);
+
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -590,22 +660,36 @@ export class GroundScene {
 
     this._buildDetails();
     this._buildSky();
-    this._buildGround();
-    this._buildMesas();
-    this._buildRocks();
+    if (cfg.heightfield) {
+      // 真实 DEM 地形：不用程序化地面/台地/散石
+      this._buildHeightfield();
+    } else {
+      this._buildGround();
+      this._buildMesas();
+      this._buildRocks();
+    }
     for (const b of cfg.skyBodies ?? []) this._buildSkyBody(b);
 
+    this.cameraBaseHeight = 0;
     this.camera.position.set(0, cfg.eye ?? 1.7, 0);
     this._updateCamera();
 
     /* 知识标注的锚点：相机朝 +Z，所以往 +Z 前方摆。
        四个位置固定：天、左地平线、近地、远处地标；文案在 planets.js 的 ground.marks 里。 */
-    this.anchorPoints = {
-      sky: new THREE.Vector3(0, 420, 1500),
-      haze: new THREE.Vector3(-680, 130, 1600),
-      ground: new THREE.Vector3(80, 1.2, 170),
-      far: new THREE.Vector3(260, 180, 2600),
-    };
+    this.anchorPoints = cfg.heightfield
+      ? {
+          // 火卫一：地平线只有约 200 m（R=11.1 km），锚点要按这个尺度摆
+          sky: new THREE.Vector3(0, 300, 1200),
+          haze: new THREE.Vector3(-260, 45, 640),
+          ground: new THREE.Vector3(28, 1.6, 110),
+          far: new THREE.Vector3(170, 90, 900),
+        }
+      : {
+          sky: new THREE.Vector3(0, 420, 1500),
+          haze: new THREE.Vector3(-680, 130, 1600),
+          ground: new THREE.Vector3(80, 1.2, 170),
+          far: new THREE.Vector3(260, 180, 2600),
+        };
 
     this.resize();
   }
@@ -768,6 +852,149 @@ export class GroundScene {
     this.scene.add(this.ground);
   }
 
+  /* ---------- 真实 DEM 地形（火卫一 Stickney） ---------- */
+
+  /**
+   * 用 USGS/ESA 的 Phobos 真实 DEM + SRC 影像搭一块局部地形。
+   * 1 单位 = 1 米；相机站在 Stickney 坑底（DEM 裁片中心），
+   * 地形按 R=11.1 km 的小天体曲率往下弯——地平线只有约 200 m，这是"小行星表面"和
+   * "地球沙漠"最直观的区别；远山/台地/散石都不再程序化生成。
+   */
+  _buildHeightfield() {
+    const hf = this.cfg.heightfield;
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: {
+        uAlbedo: { value: null },
+        uHasAlbedo: { value: 0 },
+        uSunDir: { value: this.sunDir },
+        uSunCol: { value: new THREE.Color(this.cfg.sunColor) },
+        uGain: { value: hf.gain ?? 1.7 },
+        uAmbient: { value: hf.ambient ?? 0.02 },
+        uTime: { value: 0 },
+      },
+      vertexShader: HF_VERT,
+      fragmentShader: HF_FRAG,
+    });
+
+    // 贴图加载前先放一块暗平面，避免首帧被天空占满
+    const placeholder = new THREE.Mesh(
+      new THREE.PlaneGeometry(hf.widthM, hf.heightM, 1, 1),
+      mat
+    );
+    placeholder.rotation.x = -Math.PI / 2;
+    placeholder.position.y = -0.05;
+    placeholder.frustumCulled = false;
+    this.ground = placeholder;
+    this.scene.add(placeholder);
+
+    const base = new URL('../vendor/phobos/', import.meta.url);
+    const loadImg = (file) =>
+      new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('加载失败：' + file));
+        img.src = new URL(file, base).href;
+      });
+
+    Promise.all([loadImg(hf.albedo), loadImg(hf.dem)])
+      .then(([albedoImg, demImg]) => {
+        const tex = new THREE.Texture(albedoImg);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.anisotropy = 8;
+        tex.needsUpdate = true;
+        mat.uniforms.uAlbedo.value = tex;
+        mat.uniforms.uHasAlbedo.value = 1;
+
+        // DEM 8-bit → 真实米数（meta 由 tools/prepare-phobos-terrain.py 算出）
+        const cv = document.createElement('canvas');
+        cv.width = demImg.width;
+        cv.height = demImg.height;
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(demImg, 0, 0);
+        const dem = ctx.getImageData(0, 0, demImg.width, demImg.height).data;
+
+        const segX = hf.segX ?? 512;
+        const segY = hf.segY ?? 340;
+        const nx = segX + 1;
+        const ny = segY + 1;
+        const W = hf.widthM;
+        const H = hf.heightM;
+        const R = hf.radiusM;
+        const curv = hf.curvature ?? 1;
+        const minM = hf.minM;
+        const maxM = hf.maxM;
+        const centerM = hf.centerM ?? 0;
+        const dw = demImg.width;
+        const dh = demImg.height;
+
+        const pos = new Float32Array(nx * ny * 3);
+        const uv = new Float32Array(nx * ny * 2);
+        const idx = [];
+        for (let iy = 0; iy < ny; iy++) {
+          const v = iy / segY;
+          for (let ix = 0; ix < nx; ix++) {
+            const u = ix / segX;
+            const x = (u - 0.5) * W;
+            const z = (0.5 - v) * H;
+            const px = Math.min(dw - 1, Math.round(u * (dw - 1)));
+            const py = Math.min(dh - 1, Math.round(v * (dh - 1)));
+            const val = dem[(py * dw + px) * 4] / 255;
+            let y = minM + val * (maxM - minM) - centerM;
+            // 小天体曲率：远处地面向下弯，形成约 200 m 的真实地平线
+            y -= ((x * x + z * z) / (2 * R)) * curv;
+            const k = iy * nx + ix;
+            pos[k * 3] = x;
+            pos[k * 3 + 1] = y;
+            pos[k * 3 + 2] = z;
+            uv[k * 2] = u;
+            uv[k * 2 + 1] = 1 - v;
+          }
+        }
+        for (let iy = 0; iy < segY; iy++) {
+          for (let ix = 0; ix < segX; ix++) {
+            const a = iy * nx + ix;
+            const b = a + 1;
+            const c = a + nx;
+            const d = c + 1;
+            idx.push(a, b, c, b, d, c);
+          }
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        // 保证法线朝上（相机在上方；绕序反了会整块黑）
+        let sy = 0;
+        const nrm = geo.attributes.normal;
+        for (let i = 0; i < nrm.count; i++) sy += nrm.getY(i);
+        if (sy < 0) {
+          const arr = geo.index.array;
+          for (let i = 0; i < arr.length; i += 3) {
+            const t = arr[i + 1];
+            arr[i + 1] = arr[i + 2];
+            arr[i + 2] = t;
+          }
+          geo.index.needsUpdate = true;
+          geo.computeVertexNormals();
+        }
+
+        this.ground.geometry.dispose();
+        this.ground.geometry = geo;
+        this.ground.rotation.x = 0;
+        this.ground.position.y = 0;
+        // 相机站在裁片中心的地面上：中心 DEM 高度 + 1.7 m 眼高
+        const centerIdx = Math.floor(ny / 2) * nx + Math.floor(nx / 2);
+        this.cameraBaseHeight = geo.attributes.position.getY(centerIdx);
+        this.camera.position.y = this.cameraBaseHeight + (this.cfg.eye ?? 1.7);
+      })
+      .catch((e) => console.warn('[ground] 火卫一地形加载失败，保留暗平面', e));
+  }
+
   /* ---------- 远处的台地 ---------- */
 
   _buildMesas() {
@@ -916,6 +1143,20 @@ export class GroundScene {
     const dist = b.dist ?? 220000;
     const r = dist * Math.tan(((b.angularDeg ?? 2) * Math.PI) / 360);
     const geo = new THREE.SphereGeometry(r, 48, 32);
+
+    /* 卫星地表里没有逐颗写 tex：按 cfg.name 的前缀找母星的真实贴图。
+       这样"木卫一抬头看木星""土卫二抬头看土星"不再是程序化色带。 */
+    const PARENT_TEX = [
+      ['木卫', 'jupiter.jpg'],
+      ['土卫', 'saturn.jpg'],
+      ['天卫', 'uranus.jpg'],
+      ['海卫', 'neptune.jpg'],
+      ['火卫', 'mars.jpg'],
+      ['月球', 'earth_atmos_2048.jpg'],
+    ];
+    const inferred = b.tex ? null : PARENT_TEX.find(([p]) => (this.cfg.name ?? '').startsWith(p))?.[1] ?? null;
+    const texFile = b.tex ?? inferred;
+
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uSunDir: { value: this.sunDir },
@@ -923,7 +1164,8 @@ export class GroundScene {
         uColorA: { value: new THREE.Color(b.colorA ?? '#c9c0b0') },
         uColorB: { value: new THREE.Color(b.colorB ?? '#8a7f72') },
         uBands: { value: b.bands ?? 0 },
-        uGain: { value: b.gain ?? 1.4 },
+        // 真实贴图比程序化色带亮，推断出来的母星贴图压一档，避免过曝
+        uGain: { value: (b.gain ?? 1.4) * (inferred ? 0.62 : 1) },
         uMap: { value: null },
         uHasMap: { value: 0 },
       },
@@ -933,8 +1175,8 @@ export class GroundScene {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
 
-    if (b.tex) {
-      const url = new URL(`../vendor/planets/${b.tex}`, import.meta.url).href;
+    if (texFile) {
+      const url = new URL(`../vendor/planets/${texFile}`, import.meta.url).href;
       new THREE.TextureLoader().load(url, (t) => {
         t.colorSpace = THREE.SRGBColorSpace;
         t.wrapS = THREE.RepeatWrapping;
@@ -998,7 +1240,7 @@ export class GroundScene {
 
   _updateCamera() {
     this.camera.rotation.set(this.pitch - 0.035, Math.PI + this.yaw, 0);
-    this.camera.position.y = this.cfg.eye ?? 1.7;
+    this.camera.position.y = (this.cfg.eye ?? 1.7) + (this.cameraBaseHeight ?? 0);
   }
 
   update(dt) {

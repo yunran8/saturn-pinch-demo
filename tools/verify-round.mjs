@@ -197,6 +197,7 @@ async function main() {
         marks,
         cardBtnVisible: !document.getElementById('moonCardBtn').hidden,
         cardBtnText: document.getElementById('moonCardBtn').textContent,
+        terrainBadge: !document.getElementById('terrainBadge').hidden,
       };
     })()`);
     report.checks.phobos = phobos;
@@ -260,6 +261,7 @@ async function main() {
       ['phobos 4 marks', (phobos?.marks?.length ?? 0) === 4],
       ['phobos marks visible', (phobos?.marks ?? []).every((m) => !m.hidden)],
       ['phobos card button', phobos?.cardBtnVisible === true],
+      ['phobos terrain source badge', phobos?.terrainBadge === true],
       ['orbit modal', orbit?.open === 'orbit'],
       ['orbit 4 rows', (orbit?.rows?.length ?? 0) === 4],
       ['dossier opens', dossier?.open === true],

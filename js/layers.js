@@ -558,10 +558,43 @@ export const MOON_GROUND_EXTRA = {
   phobos: {
     ...AIRLESS,
     name: '火卫一 · 地表',
-    palette: ['#6b6259', '#8a8074', '#3d3833'],
-    ridge: true, ridgeHeight: 0.02, ridgeColor: '#2a2622',
+    /* 不是程序化沙漠：USGS Astrogeology 的 Mars Express 数据。
+       DEM：Phobos_ME_HRSC_DEM_Global_2ppd.tif（100 m/px，裁 Stickney 坑 120°×80°）
+       影像：Phobos_ME_SRC_Mosaic_Global_16ppd.tif（12 m/px）
+       产品页：astrogeology.usgs.gov/search/map/phobos_mars_express_hrsc_dem_global_100m
+       切图脚本：tools/prepare-phobos-terrain.py */
+    heightfield: {
+      albedo: 'phobos_albedo.jpg',
+      dem: 'phobos_dem.png',
+      widthM: 23244,
+      heightM: 15498,
+      minM: -1545,
+      maxM: 2448,
+      centerM: 130,
+      radiusM: 11100,
+      curvature: 1.0,
+      segX: 512,
+      segY: 340,
+      gain: 1.0,
+      ambient: 0.05,
+    },
+    // 无大气：天空纯黑、没有霾、没有远山剪影
+    skyZenith: '#000000',
+    skyHorizon: '#000000',
+    haze: '#000000',
+    hazeBand: 0,
+    stars: 0.95,
+    ridge: false,
+    fogDensity: 0,
+    // 太阳在镜头背后，火星正面被照亮；火星视直径按真实 42.4°
+    sunEl: 0.55,
+    sunAz: 3.35,
+    sunColor: '#fffaf2',
+    sunGlow: 0.5,
+    sunSize: 0.0075,
+    eye: 1.7,
     skyBodies: [
-      { angularDeg: 40, az: 0.1, el: 0.3, colorA: '#b06a42', colorB: '#63381f', bands: 0, gain: 1.15 },
+      { angularDeg: 42.4, az: 0.0, el: 0.24, tex: 'mars.jpg', gain: 1.15 },
     ],
   },
   deimos: {
