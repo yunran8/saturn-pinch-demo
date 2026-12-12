@@ -275,6 +275,15 @@ export const GROUND_CFG = {
   },
   earth: {
     name: '地球 · 地表',
+    /* 真实 360° 全景：Blender BlendedSkies "Beach 1"（CC0，Sam Schad / Juris Graphix）
+       4K HDR → 4096×2048 SDR，见 tools/prepare-earth-panorama.py。
+       不再用程序化海岸：之前那版沙地/海面/天空全是假色块。 */
+    panorama: {
+      image: 'earth_surface_360.jpg',
+      credit: 'Blender BlendedSkies Beach 1 / Sam Schad / Juris Graphix, CC0',
+      yawRange: 2.2,
+      pitchRange: 0.5,
+    },
     typeIndex: GROUND_TYPES.coast,
     sunEl: 0.45,
     sunAz: 0.6,
@@ -295,14 +304,10 @@ export const GROUND_CFG = {
     rough: 1.2,
     fogDensity: 0.00012,
     sunSize: 0.0093,
-    skyBodies: [
-      // 月亮要挂在太阳对面才被照成满月（和太阳同侧就是个月牙 / 黑洞）
-      { angularDeg: 2.4, az: 3.74, el: 0.38, colorA: '#d8d4cc', colorB: '#8e8a82', bands: 0, gain: 1.35 },
-    ],
     ridge: true,
     ridgeHeight: 0.03,
     ridgeColor: '#5a7a58',
-    eye: 6.0,
+    eye: 1.7,
     fov: 68,
   },
   /* ---- 卫星地表 ---- */

@@ -41,6 +41,8 @@ const els = {
   hint: $('hint'),
   specBadge: $('specBadge'),
   terrainBadge: $('terrainBadge'),
+  terrainBadgeTitle: $('terrainBadgeTitle'),
+  terrainBadgeNote: $('terrainBadgeNote'),
   panel: $('panel'),
   cam: $('cam'),
   skel: $('skel'),
@@ -1294,9 +1296,18 @@ function applyView(next) {
     titan.activate();
     buildMarks(titanMoon.surfaceMarks ?? []);
   }
-  // 只有火卫一用的是 USGS/ESA 真实 DEM；别让其它程序化地表挂这个来源
+  // 真实数据来源牌：火卫一 = USGS/ESA DEM；地球地表 = CC0 实景 360°
   if (els.terrainBadge) {
-    els.terrainBadge.hidden = !(next === 'ground' && groundPinned && groundMoon?.id === 'phobos');
+    const isPhobos = next === 'ground' && groundPinned && groundMoon?.id === 'phobos';
+    const isEarthPano = next === 'ground' && activePlanet?.id === 'earth';
+    els.terrainBadge.hidden = !(isPhobos || isEarthPano);
+    if (isPhobos) {
+      if (els.terrainBadgeTitle) els.terrainBadgeTitle.textContent = '实测地形 · USGS / ESA Mars Express';
+      if (els.terrainBadgeNote) els.terrainBadgeNote.textContent = 'DEM 100 m + SRC 影像 12 m，裁 Stickney 坑；近景颗粒为程序化补足';
+    } else if (isEarthPano) {
+      if (els.terrainBadgeTitle) els.terrainBadgeTitle.textContent = '实景 360° · Blender BlendedSkies Beach 1';
+      if (els.terrainBadgeNote) els.terrainBadgeNote.textContent = 'CC0 / Sam Schad / Juris Graphix · 4K HDR → 4096×2048';
+    }
   }
   pulseTitle();
 }

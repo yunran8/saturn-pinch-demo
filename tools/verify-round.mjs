@@ -224,6 +224,17 @@ async function main() {
     })()`);
     report.checks.dossier = dossier;
 
+    // 4b. 地球地表：真实 360° 全景 + 来源牌
+    await navigate(`${BASE}/?auto=mouse&ground=earth&static=1`, 3800);
+    const earth = await ev(`(() => ({
+      marks: [...document.querySelectorAll('#marks .mark')].map((el) => el.querySelector('.m-k')?.textContent ?? ''),
+      badgeVisible: !document.getElementById('terrainBadge').hidden,
+      badgeTitle: document.getElementById('terrainBadgeTitle').textContent,
+    }))()`);
+    report.checks.earthPano = earth;
+    console.log('earthPano:', JSON.stringify(earth));
+    await shot('earth-surface.png');
+
     // 5. 手势：浮层/卫星卡都只认五指聚拢
     await ev(`__demo.closeModal(); __demo.closeDossier();`);
     const gesture = await ev(`(() => {
@@ -265,6 +276,9 @@ async function main() {
       ['orbit modal', orbit?.open === 'orbit'],
       ['orbit 4 rows', (orbit?.rows?.length ?? 0) === 4],
       ['dossier opens', dossier?.open === true],
+      ['earth 4 marks', (earth?.marks?.length ?? 0) === 4],
+      ['earth panorama badge', earth?.badgeVisible === true],
+      ['earth panorama source', String(earth?.badgeTitle ?? '').includes('Blender')],
       ['gesture modal pinch', gesture?.modalKeepsOnPinch === true],
       ['gesture modal open', gesture?.modalKeepsOnOpen === true],
       ['gesture modal fist', gesture?.modalClosesOnFist === true],

@@ -658,17 +658,22 @@ export class GroundScene {
       Math.cos(cfg.sunAz) * Math.cos(cfg.sunEl)
     ).normalize();
 
-    this._buildDetails();
-    this._buildSky();
-    if (cfg.heightfield) {
-      // 真实 DEM 地形：不用程序化地面/台地/散石
-      this._buildHeightfield();
+    if (cfg.panorama) {
+      // 真实 360° 全景：不再造假地形/假天空
+      this._buildPanorama();
     } else {
-      this._buildGround();
-      this._buildMesas();
-      this._buildRocks();
+      this._buildDetails();
+      this._buildSky();
+      if (cfg.heightfield) {
+        // 真实 DEM 地形：不用程序化地面/台地/散石
+        this._buildHeightfield();
+      } else {
+        this._buildGround();
+        this._buildMesas();
+        this._buildRocks();
+      }
+      for (const b of cfg.skyBodies ?? []) this._buildSkyBody(b);
     }
-    for (const b of cfg.skyBodies ?? []) this._buildSkyBody(b);
 
     this.cameraBaseHeight = 0;
     this.camera.position.set(0, cfg.eye ?? 1.7, 0);
@@ -692,6 +697,42 @@ export class GroundScene {
         };
 
     this.resize();
+  }
+
+  /* ---------- 真实 360° 全景（地球地表） ---------- */
+
+  /**
+   * 用一张真实拍摄的等距圆柱 360° 全景代替程序化地形。
+   * 相机在球心，环视就是转球；没有视差，但比"造一个假海岸"真实得多。
+   * 数据：Blender BlendedSkies "Beach 1"（CC0，Sam Schad / Juris Graphix），
+   * 4096×2048 由 4K HDR 转 SDR，见 tools/prepare-earth-panorama.py。
+   */
+  _buildPanorama() {
+    const pano = this.cfg.panorama;
+    const geo = new THREE.SphereGeometry(300000, 64, 40);
+    const mat = new THREE.MeshBasicMaterial({
+      side: THREE.BackSide,
+      toneMapped: false,
+      depthWrite: false,
+      depthTest: false,
+      color: new THREE.Color(1.14, 1.14, 1.14),
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = -10;
+    this.scene.add(mesh);
+    this.sky = mesh;
+    this.ground = null;
+
+    const url = new URL(`../vendor/earth/${pano.image}`, import.meta.url).href;
+    new THREE.TextureLoader().load(url, (t) => {
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = THREE.ClampToEdgeWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.anisotropy = 8;
+      mat.map = t;
+      mat.needsUpdate = true;
+    });
   }
 
   /* ---------- 细节贴图 ---------- */
@@ -1229,8 +1270,10 @@ export class GroundScene {
   }
 
   look(nx, ny) {
-    this.targetYaw = (0.5 - nx) * 0.5;
-    this.targetPitch = (0.5 - ny) * 0.14;
+    const yawRange = this.cfg.panorama?.yawRange ?? 0.5;
+    const pitchRange = this.cfg.panorama?.pitchRange ?? 0.14;
+    this.targetYaw = (0.5 - nx) * yawRange;
+    this.targetPitch = (0.5 - ny) * pitchRange;
   }
 
   holdLook() {
@@ -1250,8 +1293,8 @@ export class GroundScene {
     this.yaw += (this.targetYaw - this.yaw) * k;
     this.pitch += (this.targetPitch - this.pitch) * k;
     this._updateCamera();
-    this.sky.position.copy(this.camera.position);
-    this.ground.material.uniforms.uTime.value = this.t;
+    if (this.sky) this.sky.position.copy(this.camera.position);
+    if (this.ground?.material?.uniforms?.uTime) this.ground.material.uniforms.uTime.value = this.t;
 
     if (this.film) {
       if (this.film.noPost) this.renderer.render(this.scene, this.camera);

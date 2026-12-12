@@ -402,6 +402,14 @@ try {
       !!hf && !!hf.dem && !!hf.albedo && hf.radiusM === 11100 && hf.widthM > 20000,
       JSON.stringify(hf)
     );
+
+    /* 地球地表用 CC0 实景 360° 全景，不再程序化海滩 */
+    const pano = L.GROUND_CFG.earth?.panorama;
+    assert(
+      '38d 地球地表使用真实 360° 全景',
+      !!pano && pano.image === 'earth_surface_360.jpg' && pano.yawRange >= 1,
+      JSON.stringify(pano)
+    );
   } catch (e) {
     assert('35 八颗行星都有层表', false, String(e && e.message ? e.message : e));
   }
