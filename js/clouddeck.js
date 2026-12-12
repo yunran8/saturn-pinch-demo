@@ -131,8 +131,64 @@ const DECK_FRAG = /* glsl */ `
   }
 `;
 
-const SKY_FRAG = /* glsl */ `
+/* 真实云图云层：把等距圆柱云量图铺在三层大平面上。
+   白 = 云，黑 = 透明；三个高度/尺度/漂移速度不同，转头时会产生视差。 */
+const MAP_DECK_FRAG = /* glsl */ `
   precision highp float;
+  varying vec3 vWorld;
+  uniform sampler2D uMap;
+  uniform vec3 uSunCol, uHaze;
+  uniform vec2 uOffset;
+  uniform float uScale, uTime, uSpeed, uOpacity, uFogK;
+
+  void main() {
+    vec2 uv = vWorld.xz * uScale + uOffset;
+    uv.x += uTime * uSpeed;
+    uv.y += sin(uTime * 0.025 + uOffset.x * 6.2831) * 0.0018;
+
+    vec4 t = texture2D(uMap, uv);
+    float lum = max(t.r, max(t.g, t.b));
+    // 黑色是晴空；只让云絮本身有 alpha。阈值拉开，云缝才不会糊成一片。
+    float a = smoothstep(0.13, 0.56, lum);
+    if (a < 0.008) discard;
+
+    // 云顶亮白，云底偏冷灰；再乘太阳色。云越厚越亮，别整体打成灰雾。
+    vec3 col = mix(vec3(0.38, 0.44, 0.54), vec3(1.0), smoothstep(0.30, 0.94, lum));
+    col *= uSunCol * (0.76 + 0.34 * lum);
+
+    float dist = length(vWorld - cameraPosition);
+    float fog = 1.0 - exp(-dist * uFogK);
+    col = mix(col, uHaze * (0.92 + 0.08 * a), fog);
+
+    gl_FragColor = vec4(col, a * uOpacity * (1.0 - fog * 0.10));
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+/* 云层下方的“底云”：云图画的是云量，云缝里不能透出天空，
+   否则白天空和白云会糊成一片。底云是一块偏冷的灰蓝云海，远处收进霾里。 */
+const BASE_DECK_FRAG = /* glsl */ `
+  precision highp float;
+  varying vec3 vWorld;
+  uniform vec3 uBase, uHaze, uSunCol;
+  uniform float uFogK;
+
+  ${CLOUD_GLSL}
+
+  void main() {
+    float n = fbm2(vWorld.xz * 0.000035);
+    vec3 col = uBase * uSunCol * (0.86 + 0.22 * n);
+    float dist = length(vWorld - cameraPosition);
+    float fog = 1.0 - exp(-dist * uFogK);
+    col = mix(col, uHaze * (0.92 + 0.08 * n), fog);
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+const SKY_FRAG = /* glsl */ `  precision highp float;
   varying vec3 vDir;
   uniform vec3 uZenith, uHorizon, uSunCol, uSunDir;
   uniform float uSunGlow;
@@ -209,7 +265,8 @@ export class CloudDeck {
     ).normalize();
 
     this._buildSky();
-    this._buildDeck();
+    if (cfg.cloudMap) this._buildCloudMapDeck();
+    else this._buildDeck();
     this._buildHaze();
     if (cfg.lightning) this._buildLightning();
 
@@ -296,8 +353,85 @@ export class CloudDeck {
     this.scene.add(this.deck);
   }
 
-  _buildHaze() {
-    // 地平线附近的一层霾：把云面与天空的接缝柔化
+  /* 真实云图：加载 vendor/earth/earth_clouds_4096.jpg，铺 2–4 层 */
+  _buildCloudMapDeck() {
+    const cfg = this.cfg;
+    const cm = cfg.cloudMap;
+    this.cloudLayers = [];
+    this.deck = new THREE.Group();
+
+    // 先铺一层暗一点的底云，云缝里不再直接透出天空
+    const baseMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uBase: { value: new THREE.Color(cm.base ?? '#4d667e') },
+        uHaze: { value: new THREE.Color(cfg.haze) },
+        uSunCol: { value: new THREE.Color(cfg.sunColor) },
+        uFogK: { value: cm.fogK ?? 0.000012 },
+      },
+      vertexShader: DECK_VERT,
+      fragmentShader: BASE_DECK_FRAG,
+    });
+    const baseGeo = new THREE.PlaneGeometry(420000, 420000, 1, 1);
+    baseGeo.rotateX(-Math.PI / 2);
+    this.baseDeck = new THREE.Mesh(baseGeo, baseMat);
+    this.baseDeck.position.y = cm.baseY ?? -1200;
+    this.baseDeck.frustumCulled = false;
+    this.deck.add(this.baseDeck);
+
+    const layers = cm.layers ?? [{ y: 0, scale: 1 / 60000, opacity: 0.6, speed: 0.01, offset: [0.2, 0.5] }];
+    for (const [i, layer] of layers.entries()) {
+      const mat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        side: THREE.FrontSide,
+        uniforms: {
+          uMap: { value: null },
+          uSunCol: { value: new THREE.Color(cfg.sunColor) },
+          uHaze: { value: new THREE.Color(cfg.haze) },
+          uOffset: { value: new THREE.Vector2(layer.offset?.[0] ?? 0.2, layer.offset?.[1] ?? 0.5) },
+          uScale: { value: layer.scale ?? 1 / 60000 },
+          uTime: { value: 0 },
+          uSpeed: { value: layer.speed ?? 0.01 },
+          uOpacity: { value: layer.opacity ?? 0.6 },
+          uFogK: { value: cm.fogK ?? 0.000012 },
+        },
+        vertexShader: DECK_VERT,
+        fragmentShader: MAP_DECK_FRAG,
+      });
+      const geo = new THREE.PlaneGeometry(420000, 420000, 1, 1);
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.y = layer.y ?? 0;
+      mesh.renderOrder = 1 + i;
+      mesh.frustumCulled = false;
+      this.cloudLayers.push(mesh);
+      this.deck.add(mesh);
+    }
+    this.scene.add(this.deck);
+
+    const url = new URL(`../vendor/earth/${cm.image}`, import.meta.url).href;
+    new THREE.TextureLoader().load(
+      url,
+      (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+        tex.needsUpdate = true;
+        for (const mesh of this.cloudLayers) mesh.material.uniforms.uMap.value = tex;
+      },
+      undefined,
+      (e) => {
+        console.warn('[clouddeck] 地球云图加载失败，回退程序化云带', e);
+        for (const mesh of this.cloudLayers) mesh.visible = false;
+        this.cloudLayers = null;
+        this._buildDeck();
+      }
+    );
+  }
+
+  _buildHaze() {    // 地平线附近的一层霾：把云面与天空的接缝柔化
     const cfg = this.cfg;
     const mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -398,7 +532,11 @@ export class CloudDeck {
     this.yaw += Math.sin(this.t * 0.05) * dt * 0.004;
     this._updateCamera();
 
-    this.deck.material.uniforms.uTime.value = this.t;
+    if (this.cloudLayers) {
+      for (const mesh of this.cloudLayers) mesh.material.uniforms.uTime.value = this.t;
+    } else {
+      this.deck.material.uniforms.uTime.value = this.t;
+    }
     this.sky.position.copy(this.camera.position);
     this.haze.position.copy(this.camera.position);
 

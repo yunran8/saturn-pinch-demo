@@ -1,0 +1,26 @@
+{
+  "name": "enceladus",
+  "dem": "enceladus_dem.png",
+  "albedo": "enceladus_albedo.jpg",
+  "widthM": 30070.2,
+  "heightM": 32000.0,
+  "radiusM": 256200.0,
+  "horizonM": 6400.0,
+  "minM": -713.8,
+  "maxM": 1522.75,
+  "centerM": 511.73,
+  "sourceTitle": "实测地形 · Cassini ISS / USGS",
+  "sourceNote": "全球 DEM 200 m（Schenk 2024）+ 镶嵌 100 m；20°S/180°E 坑缘 30 km 裁片",
+  "credit": "NASA/JPL/SSI Cassini · Schenk & McKinnon 2024, USGS Astrogeology",
+  "cropNote": "20°S / 180°E 大坑东缘，160×160 DEM 像素（30×32 km）；经度方向按 cos20° 校正",
+  "albedoNote": "Cassini ISS 全球灰度镶嵌（100 m）",
+  "albedoTint": [
+    0.98,
+    0.99,
+    1.0
+  ],
+  "detailScale": 0.065,
+  "microBump": 0.34,
+  "ambient": 0.05,
+  "gain": 1.25
+}

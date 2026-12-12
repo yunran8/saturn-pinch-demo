@@ -1343,18 +1343,22 @@ function applyView(next) {
     ));
     buildMarks(titanMarks);
   }
-  // 真实数据来源牌：火卫一 = USGS/ESA DEM；地球地表 = CC0 实景 360°
+  // 真实数据来源牌：任意 DEM 地表 / 地球 360° / 地球真实云图
   if (els.terrainBadge) {
-    const isPhobos = next === 'ground' && groundPinned && groundMoon?.id === 'phobos';
+    const hf = next === 'ground' && groundPinned ? GROUND_CFG[groundKey]?.heightfield : null;
     // 地球自己的地表才挂 360° 实景牌；从地球进月球时 groundPinned 为 true，不能误挂
     const isEarthPano = next === 'ground' && !groundPinned && groundKey === 'earth';
-    els.terrainBadge.hidden = !(isPhobos || isEarthPano);
-    if (isPhobos) {
-      if (els.terrainBadgeTitle) els.terrainBadgeTitle.textContent = '实测地形 · USGS / ESA Mars Express';
-      if (els.terrainBadgeNote) els.terrainBadgeNote.textContent = 'DEM 100 m + SRC 影像 12 m，裁 Stickney 坑；近景颗粒为程序化补足';
+    const isEarthCloud = next === 'top' && activePlanet?.id === 'earth';
+    els.terrainBadge.hidden = !(hf || isEarthPano || isEarthCloud);
+    if (hf) {
+      if (els.terrainBadgeTitle) els.terrainBadgeTitle.textContent = hf.sourceTitle ?? '实测地形 · NASA / USGS';
+      if (els.terrainBadgeNote) els.terrainBadgeNote.textContent = hf.sourceNote ?? hf.credit ?? '';
     } else if (isEarthPano) {
       if (els.terrainBadgeTitle) els.terrainBadgeTitle.textContent = '实景 360° · Blender BlendedSkies Beach 1';
       if (els.terrainBadgeNote) els.terrainBadgeNote.textContent = 'CC0 / Sam Schad / Juris Graphix · 4K HDR → 4096×2048';
+    } else if (isEarthCloud) {
+      if (els.terrainBadgeTitle) els.terrainBadgeTitle.textContent = '真实云图 · NASA Blue Marble Clouds';
+      if (els.terrainBadgeNote) els.terrainBadgeNote.textContent = '4096×2048 全球云量合成 · 3 层视差 · Solar System Scope CC BY 4.0';
     }
   }
   pulseTitle();
@@ -1457,15 +1461,20 @@ function moonAt(px, py) {
 function openMoon(m) {
   // 记住是从哪一层点进去的，返回时回到那一层
   moonFrom = viewMode === 'closeup' ? 'closeup' : 'top';
-  if (m.id === 'titan') {
-    // 土卫六有自己的地表场景（有大气、有甲烷湖）
-    switchView('titan');
+  if (m.id === 'titan' && GROUND_CFG.titan) {
+    // 土卫六不再走 titan.js 的程序化湖/沙丘，改用 Cassini RADAR 实测地形。
+    groundKey = 'titan';
+    groundPinned = true;
+    groundStay = Math.max(1, scene.settledLevel);
+    switchView('ground');
   } else if (m.hasSurface && GROUND_CFG[m.id]) {
     // 其余卫星地表走通用地表层
     groundKey = m.id;
     groundPinned = true;
     groundStay = Math.max(1, scene.settledLevel);
     switchView('ground');
+  } else if (m.id === 'titan') {
+    switchView('titan');
   } else {
     openDossier(m);
   }
@@ -2851,14 +2860,19 @@ requestAnimationFrame(tick);
   // 直接开真实大小比例（截图 / 调试用）
   if (params.get('scale') === 'true') setScaleScheme('true');
 
-  // 直接进土卫六地表（截图 / 调试用）
+  // 直接进土卫六地表（截图 / 调试用）：现在走 Cassini RADAR 通用地表
   if (params.get('moon') === 'titan') {
     setTimeout(() => {
       scene.goTo(2);
       scene.p = 2;
       scene.targetP = 2;
     }, 500);
-    setTimeout(() => switchView('titan'), 1600);
+    setTimeout(() => {
+      groundKey = 'titan';
+      groundPinned = true;
+      groundStay = 2;
+      switchView('ground');
+    }, 1600);
   }
 }
 

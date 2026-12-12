@@ -1,0 +1,26 @@
+{
+  "name": "io",
+  "dem": "io_dem.png",
+  "albedo": "io_albedo.jpg",
+  "widthM": 45000.0,
+  "heightM": 45000.0,
+  "radiusM": 1821460.0,
+  "horizonM": 20900.0,
+  "minM": -49.87,
+  "maxM": 4055.04,
+  "centerM": 20.84,
+  "sourceTitle": "实测地形 · Galileo SSI / USGS",
+  "sourceNote": "Tvashtar Paterae · DEM 900 m + 正射 185 m；低空 120 m 视角，灰度影像硫磺色调",
+  "credit": "NASA/JPL Galileo SSI · USGS Astrogeology, Tvashtar Paterae DEM 900 m",
+  "cropNote": "Tvashtar Paterae 东缘，55.6–73.8°N / 128.6–110.3°W，裁 50×50 DEM 像素（45 km）",
+  "albedoNote": "Galileo SSI 5713r 正射灰度，硫磺暖色调映射；不是可见光真彩色",
+  "albedoTint": [
+    1.0,
+    0.86,
+    0.62
+  ],
+  "detailScale": 0.075,
+  "microBump": 0.42,
+  "ambient": 0.025,
+  "gain": 1.15
+}

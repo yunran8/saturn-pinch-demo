@@ -475,21 +475,22 @@ const HF_FRAG = /* glsl */ `
   uniform sampler2D uAlbedo;
   uniform float uHasAlbedo;
   uniform vec3 uSunDir, uSunCol;
-  uniform float uGain, uAmbient;
+  uniform vec3 uAlbedoTint;
+  uniform float uGain, uAmbient, uDetailScale, uMicroBump;
 
   ${NOISE_GLSL}
 
   void main() {
-    /* 真实影像（USGS Mars Express SRC 12m 拼接）是灰度；
-       压暗、去饱和成火卫一的深灰风化层，再加入米级颗粒。 */
+    /* 真实影像（USGS/NASA 正射）是反照率；Phobos 是灰度 SRC，
+       其他卫星按各自的 uAlbedoTint 做冷白/硫磺/橙色显示映射。 */
     vec3 alb = vec3(0.155, 0.148, 0.140);
     if (uHasAlbedo > 0.5) {
       vec3 t = texture2D(uAlbedo, vUv).rgb;
       // SRGB 纹理采样已是线性，别再 pow(2.2)（会把地表压暗一整档）
-      alb = t * vec3(0.42, 0.40, 0.37);
+      alb = t * uAlbedoTint;
     }
-    float g1 = fbm2(vWorld.xz * 0.12) - 0.5;
-    float g2 = fbm2(vWorld.xz * 0.62 + 11.0) - 0.5;
+    float g1 = fbm2(vWorld.xz * uDetailScale) - 0.5;
+    float g2 = fbm2(vWorld.xz * (uDetailScale * 5.2) + 11.0) - 0.5;
     alb *= 1.0 + g1 * 0.20 + g2 * 0.08;
 
     vec3 n = normalize(vNormalW);
@@ -499,14 +500,18 @@ const HF_FRAG = /* glsl */ `
     float h0 = fbm2(p * 0.10);
     float hx = fbm2((p + vec2(e, 0.0)) * 0.10);
     float hz = fbm2((p + vec2(0.0, e)) * 0.10);
-    n = normalize(n + vec3(-(hx - h0) * 0.65, 0.0, -(hz - h0) * 0.65));
+    n = normalize(n + vec3(-(hx - h0) * uMicroBump, 0.0, -(hz - h0) * uMicroBump));
+
+    // 反照率最低值：纯黑会让近景变成一块死黑；给一点底噪，但不改变真实结构
+    alb = max(alb, vec3(0.035));
 
     vec3 L = normalize(uSunDir);
     float ndl = dot(n, L);
     // 没有大气：晨昏线是硬的；夜面只留极弱补光
     float day = smoothstep(-0.02, 0.08, ndl);
     vec3 col = alb * (uSunCol * max(ndl, 0.0) * uGain + vec3(uAmbient));
-    col *= mix(0.015, 1.0, day);
+    // 环境补光不跟 day 一起归零，否则坑底/背光坡会黑成一块
+    col = col * mix(0.02, 1.0, day) + alb * uAmbient * 0.55;
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -647,10 +652,10 @@ export class GroundScene {
     this.camera.rotation.order = 'YXZ';
 
     this.t = 0;
-    this.yaw = 0;
-    this.pitch = 0;
-    this.targetYaw = 0;
-    this.targetPitch = 0;
+    this.yaw = cfg.yaw0 ?? 0;
+    this.pitch = cfg.pitch0 ?? 0;
+    this.targetYaw = this.yaw;
+    this.targetPitch = this.pitch;
 
     this.sunDir = new THREE.Vector3(
       Math.sin(cfg.sunAz) * Math.cos(cfg.sunEl),
@@ -682,13 +687,17 @@ export class GroundScene {
     /* 知识标注的锚点：相机朝 +Z，所以往 +Z 前方摆。
        四个位置固定：天、左地平线、近地、远处地标；文案在 planets.js 的 ground.marks 里。 */
     this.anchorPoints = cfg.heightfield
-      ? {
-          // 火卫一：地平线只有约 200 m（R=11.1 km），锚点要按这个尺度摆
-          sky: new THREE.Vector3(0, 300, 1200),
-          haze: new THREE.Vector3(-260, 45, 640),
-          ground: new THREE.Vector3(28, 1.6, 110),
-          far: new THREE.Vector3(170, 90, 900),
-        }
+      ? (() => {
+          // 真实地形按各自的地平线距离摆锚点：火卫一约 200 m，木卫一约 4.7 km，
+          // 木卫二约 1.5 km，土卫二约 0.9 km。不要再用同一套 200 m 尺度。
+          const H = cfg.heightfield.horizonM ?? 200;
+          return {
+            sky: new THREE.Vector3(0, H * 1.5, H * 6.0),
+            haze: new THREE.Vector3(-H * 1.3, H * 0.22, H * 3.2),
+            ground: new THREE.Vector3(H * 0.14, 1.6, H * 0.55),
+            far: new THREE.Vector3(H * 0.85, H * 0.45, H * 4.5),
+          };
+        })()
       : {
           sky: new THREE.Vector3(0, 420, 1500),
           haze: new THREE.Vector3(-680, 130, 1600),
@@ -910,8 +919,11 @@ export class GroundScene {
         uHasAlbedo: { value: 0 },
         uSunDir: { value: this.sunDir },
         uSunCol: { value: new THREE.Color(this.cfg.sunColor) },
+        uAlbedoTint: { value: new THREE.Color(...(hf.albedoTint ?? [0.42, 0.40, 0.37])) },
         uGain: { value: hf.gain ?? 1.7 },
         uAmbient: { value: hf.ambient ?? 0.02 },
+        uDetailScale: { value: hf.detailScale ?? 0.10 },
+        uMicroBump: { value: hf.microBump ?? 0.65 },
         uTime: { value: 0 },
       },
       vertexShader: HF_VERT,
@@ -929,7 +941,7 @@ export class GroundScene {
     this.ground = placeholder;
     this.scene.add(placeholder);
 
-    const base = new URL('../vendor/phobos/', import.meta.url);
+    const base = new URL(`../vendor/${hf.dir ?? 'phobos'}/`, import.meta.url);
     const loadImg = (file) =>
       new Promise((resolve, reject) => {
         const img = new Image();
@@ -1028,12 +1040,17 @@ export class GroundScene {
         this.ground.geometry = geo;
         this.ground.rotation.x = 0;
         this.ground.position.y = 0;
-        // 相机站在裁片中心的地面上：中心 DEM 高度 + 1.7 m 眼高
-        const centerIdx = Math.floor(ny / 2) * nx + Math.floor(nx / 2);
-        this.cameraBaseHeight = geo.attributes.position.getY(centerIdx);
-        this.camera.position.y = this.cameraBaseHeight + (this.cfg.eye ?? 1.7);
+        // 相机站在裁片内的指定位置（默认中心）；把机位放在坑缘/坡上，
+        // 1.7 m 眼高才看得见近处地形，不然 100 km 的 DEM 在地平线内几乎是平的。
+        const camX = hf.cameraX ?? 0;
+        const camZ = hf.cameraZ ?? 0;
+        const ix = Math.max(0, Math.min(segX, Math.round((camX / W + 0.5) * segX)));
+        const iy = Math.max(0, Math.min(segY, Math.round((0.5 - camZ / H) * segY)));
+        const camIdx = iy * nx + ix;
+        this.cameraBaseHeight = geo.attributes.position.getY(camIdx);
+        this.camera.position.set(camX, this.cameraBaseHeight + (this.cfg.eye ?? 1.7), camZ);
       })
-      .catch((e) => console.warn('[ground] 火卫一地形加载失败，保留暗平面', e));
+      .catch((e) => console.warn(`[ground] ${hf.label ?? '真实地形'}加载失败，保留暗平面`, e));
   }
 
   /* ---------- 远处的台地 ---------- */

@@ -404,6 +404,26 @@ try {
       `缺事实：${thinCards.map(({ m }) => m.id).join(',') || '无'}；月球 ${moonFacts.length} 条`
     );
 
+    /* 地球云顶：真实云图 + 多层视差，不能再退回程序化 fbm 云带 */
+    const cloud = L.CLOUD_CFG.earth?.cloudMap;
+    assert(
+      '38f 地球云顶使用真实云图（≥2 层视差）',
+      !!cloud && !!cloud.image && (cloud.layers?.length ?? 0) >= 2,
+      JSON.stringify(cloud)
+    );
+
+    /* 四颗新地表必须有真实 DEM 配置（不再是通用程序化平原） */
+    const demBodies = ['io', 'europa', 'enceladus', 'titan'];
+    const badDEM = demBodies.filter((id) => {
+      const hf = L.GROUND_CFG[id]?.heightfield;
+      return !hf || !hf.dir || !hf.albedo || !hf.dem || !(hf.widthM > 0) || !(hf.heightM > 0) || !(hf.radiusM > 0);
+    });
+    assert(
+      '38g 木卫一/二、土卫二/六都有真实 DEM 配置',
+      badDEM.length === 0,
+      `缺配置：${badDEM.join(',') || '无'}`
+    );
+
     /* 火卫一是唯一用真实 USGS/ESA DEM 的地表：配置和来源必须对得上 */
     const hf = L.GROUND_CFG.phobos?.heightfield;
     assert(

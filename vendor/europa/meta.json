@@ -1,0 +1,26 @@
+{
+  "name": "europa",
+  "dem": "europa_dem.png",
+  "albedo": "europa_albedo.jpg",
+  "widthM": 5917.6,
+  "heightM": 5563.3,
+  "radiusM": 1560800.0,
+  "horizonM": 7800.0,
+  "minM": 1228.2,
+  "maxM": 1432.24,
+  "centerM": 1315.22,
+  "sourceTitle": "实测地形 · Galileo SSI / USGS",
+  "sourceNote": "Yelland 双脊 · DTM 62 m + 正射 12 m（Bland et al. 2021 控制网）",
+  "credit": "NASA/JPL Galileo SSI · USGS Astrogeology, Yelland Ridges DTM",
+  "cropNote": "Yelland 双脊，16.8°S / 163.1°E，裁 100×90 DTM posts（约 6.2×5.6 km）",
+  "albedoNote": "Galileo 12 m 正射 4 景镶嵌，灰度；冰面冷白显示",
+  "albedoTint": [
+    0.94,
+    0.97,
+    1.0
+  ],
+  "detailScale": 0.055,
+  "microBump": 0.3,
+  "ambient": 0.03,
+  "gain": 1.1
+}

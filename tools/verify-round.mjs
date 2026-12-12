@@ -235,6 +235,44 @@ async function main() {
     console.log('earthPano:', JSON.stringify(earth));
     await shot('earth-surface.png');
 
+    // 4b2. 地球云顶：真实云图 + 三层视差
+    await navigate(`${BASE}/?auto=mouse&planet=earth&level=2&static=1`, 4200);
+    const earthCloud = await ev(`(() => {
+      const d = __demo.cloudDecks.get('earth');
+      return {
+        level: __demo.scene.settledLevel,
+        layers: d?.cloudLayers?.length ?? 0,
+        texture: !!d?.cloudLayers?.[0]?.material.uniforms.uMap.value,
+        badge: !document.getElementById('terrainBadge').hidden,
+        badgeTitle: document.getElementById('terrainBadgeTitle').textContent,
+      };
+    })()`);
+    report.checks.earthCloud = earthCloud;
+    console.log('earthCloud:', JSON.stringify(earthCloud));
+    await shot('earth-clouds.png');
+
+    // 4b3. 四颗真实 DEM 地表：来源牌、可见标注、截图
+    const demResults = {};
+    for (const [id, query] of [
+      ['io', '?auto=mouse&ground=io&static=1'],
+      ['europa', '?auto=mouse&ground=europa&static=1'],
+      ['enceladus', '?auto=mouse&ground=enceladus&static=1'],
+      ['titan', '?auto=mouse&nocalib=1&moon=titan&static=1'],
+    ]) {
+      await navigate(`${BASE}/${query}`, 3800);
+      const info = await ev(`(() => ({
+        body: document.body.className,
+        badgeHidden: document.getElementById('terrainBadge').hidden,
+        badgeTitle: document.getElementById('terrainBadgeTitle').textContent,
+        badgeNote: document.getElementById('terrainBadgeNote').textContent,
+        marks: [...document.querySelectorAll('#marks .mark')].length,
+      }))()`);
+      demResults[id] = info;
+      report.checks[`dem_${id}`] = info;
+      console.log(`${id}Dem:`, JSON.stringify(info));
+      await shot(`${id}-dem.png`);
+    }
+
     // 4c. 月球知识卡：落地自动亮小卡；地表最后一处「看资料」打开完整卡
     await navigate(`${BASE}/?auto=mouse&ground=moon&static=1`, 3800);
     const moonCard = await ev(`(() => {
@@ -326,6 +364,14 @@ async function main() {
       ['earth 4 marks', (earth?.marks?.length ?? 0) === 4],
       ['earth panorama badge', earth?.badgeVisible === true],
       ['earth panorama source', String(earth?.badgeTitle ?? '').includes('Blender')],
+      ['earth cloud 3 layers', earthCloud?.layers === 3],
+      ['earth cloud texture', earthCloud?.texture === true],
+      ['earth cloud badge', earthCloud?.badge === true && String(earthCloud?.badgeTitle ?? '').includes('Blue Marble')],
+      ['io real DEM', demResults.io?.body?.includes('ground') && demResults.io?.badgeTitle?.includes('Galileo')],
+      ['europa real DEM', demResults.europa?.body?.includes('ground') && demResults.europa?.badgeTitle?.includes('Galileo')],
+      ['enceladus real DEM', demResults.enceladus?.body?.includes('ground') && demResults.enceladus?.badgeTitle?.includes('Cassini')],
+      ['titan real DEM', demResults.titan?.body?.includes('ground') && demResults.titan?.badgeTitle?.includes('RADAR')],
+      ['titan 4 marks', demResults.titan?.marks === 4],
       ['moon no auto dossier', moonCard?.dossierOpen === false],
       ['moon 4 marks all clickable', (moonCard?.marks?.length ?? 0) === 4 && (moonCard?.marks ?? []).every((m) => m.type === 'BUTTON' && m.tag === '看资料')],
       ['moon source not Cassini', String(moonCard?.source ?? '').includes('NASA') && !String(moonCard?.source ?? '').includes('Cassini')],

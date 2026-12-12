@@ -1131,11 +1131,10 @@ export const PLANETS = {
           ['地表', '水冰基岩 + 有机沙丘'],
         ],
         surfaceMarks: [
-          { anchor: 'haze', label: '大气', value: '95% 氮 · 5% 甲烷' },
-          { anchor: 'dune', label: '有机沙丘', value: '托林颗粒 · 不是硅酸盐' },
-          { anchor: 'lake', label: '甲烷湖', value: '液态甲烷 / 乙烷' },
-          { anchor: 'temp', label: '地表温度', value: '−179 °C' },
-          { anchor: 'ground', label: '水冰地表', value: '脚下是冰，不是岩石' },
+          { anchor: 'sky', label: '大气', value: '95% 氮 · 5% 甲烷，橙色霾' },
+          { anchor: 'haze', label: '土星', value: '厚霾里只剩一个暗黄的圆盘，视直径约 5.7°' },
+          { anchor: 'ground', label: '冰岩地表', value: '水冰基岩 + 有机颗粒，−179 °C' },
+          { anchor: 'far', label: '极区湖海', value: 'SAR 暗斑：北极圈内的甲烷/乙烷湖海' },
         ],
       },
       {

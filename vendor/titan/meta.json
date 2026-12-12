@@ -1,0 +1,26 @@
+{
+  "name": "titan",
+  "dem": "titan_dem.png",
+  "albedo": "titan_albedo.jpg",
+  "widthM": 42222.8,
+  "heightM": 134826.7,
+  "radiusM": 2575000.0,
+  "horizonM": 39300.0,
+  "minM": -1024.8,
+  "maxM": -403.17,
+  "centerM": -895.89,
+  "sourceTitle": "实测地形 · Cassini RADAR / Cornell",
+  "sourceNote": "32 ppd 实测地形 1.4 km + HiSAR 351 m；北极 72°N，低空 300 m 视角",
+  "credit": "Corlies et al. 2017, Titan SARtopo DEM (CC0) · Cassini RADAR HiSAR",
+  "cropNote": "北纬 72°，96×96 个 32 ppd 像素（经度方向按 cos72° 校正）",
+  "albedoNote": "Cassini RADAR HiSAR 351 m 后向散射；黑色为雷达暗的甲烷湖",
+  "albedoTint": [
+    1.0,
+    0.7,
+    0.4
+  ],
+  "detailScale": 0.04,
+  "microBump": 0.18,
+  "ambient": 0.1,
+  "gain": 1.35
+}
