@@ -339,6 +339,23 @@ export const PLANETS = {
           ['距火星', '约 6,000 km'],
           ['命运', '几千万年后会撞上或碎成环'],
         ],
+        /* 火卫一地表：火星占掉大半个天空，地平线只有 6,000 km 远。
+           锚点用 js/ground.js 的 sky / haze / ground / far 四个位置。 */
+        surfaceMarks: [
+          { anchor: 'sky', label: '火星', value: '视直径约 42°，占掉大半个天空' },
+          { anchor: 'haze', label: '地平线', value: '离火星表面只有约 6,000 km' },
+          { anchor: 'ground', label: '斯蒂克尼坑', value: '直径约 9 km，接近卫星本身大小' },
+          { anchor: 'far', label: '轨道', value: '7.66 小时一圈 · 从西边升起', compare: 'orbit', tag: '看轨道' },
+        ],
+        /* 轨道演示的原始数字：周期与半径都来自 NASA NSSDCA 卫星事实表 / 火星事实表。
+           倍数与"一天两次"在 buildOrbitPanel 里算，别写死。 */
+        orbit: {
+          marsDayH: 24.62,
+          phobosPeriodH: 7.66,
+          marsRadiusKm: 3390,
+          orbitRadiusKm: 9376,
+          note: '火卫一的轨道低于火星同步高度，所以比火星自转还快：从西边升起、东边落下。它正以约 1.8 cm/年的速度靠近火星，几千万年后会撞上或碎成环。',
+        },
       },
       {
         id: 'deimos',
@@ -353,6 +370,12 @@ export const PLANETS = {
           ['轨道周期', '1.26 天'],
           ['距火星', '约 23,500 km'],
           ['表面', '一层细尘，起伏很小'],
+        ],
+        surfaceMarks: [
+          { anchor: 'sky', label: '火星', value: '视直径约 16°，比火卫一小一圈' },
+          { anchor: 'haze', label: '地平线', value: '离火星中心约 23,500 km' },
+          { anchor: 'ground', label: '细尘地表', value: '被尘埃覆盖，几乎没有起伏' },
+          { anchor: 'far', label: '逃逸速度', value: '5.6 m/s · 用力一跳就离开' },
         ],
       },
     ],

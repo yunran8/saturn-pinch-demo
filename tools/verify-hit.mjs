@@ -1,6 +1,12 @@
 /**
  * 检查命中区与画面轮廓是否一致：中心/边缘内/边缘外各点，打印 hit 结果。
  * 用法：node tools/verify-hit.mjs <planet> [level]
+ *
+ * 命中现在是"相机射线 vs 星体椭球"（js/hit-test.js），不再依赖红色掩码标定。
+ * 这里用屏幕上的中心/赤道/极半径打 6 个探针：
+ *   · 中心、0.72rx、0.72ry 必须命中；
+ *   · 1.25rx、1.25ry 必须不命中；
+ *   · 土星在 1.25rx 处正好是环，必须不命中（这是用户报过的 bug）。
  */
 import { spawn } from 'node:child_process';
 import os from 'node:os';
@@ -88,23 +94,27 @@ try {
 
   console.log(
     await ev(`(() => {
-      const s = __demo.closeup && __demo.closeup.hitRx ? __demo.closeup : __demo.surface;
-      const c = s.hitCenter, rx = s.hitRx, ry = s.hitRy;
-      if (!c) return 'no calibration';
-      const probe = (label, dx, dy) => {
-        const r = s.hitTest(c.x + dx * rx, c.y + dy * ry);
-        return label + ': hit=' + r.hit + ' d=' + (r.dist / Math.min(rx, ry)).toFixed(3);
+      const id = ${JSON.stringify(planet)};
+      const s = (__demo.closeup && __demo.closeup.currentId === id && __demo.closeup.setup)
+        ? __demo.closeup : __demo.surface;
+      if (!s || typeof s.hitTest !== 'function' || typeof s.debugHitShape !== 'function') {
+        return '当前视图没有命中判定（planet=' + id + ', viewMode 可能没切过去）';
+      }
+      const sh = s.debugHitShape();
+      const probe = (label, x, y) => {
+        const r = s.hitTest(x, y);
+        return label + ': hit=' + r.hit;
       };
+      const rx = sh.rx, ry = sh.ry;
       return JSON.stringify({
-        center: { x: +c.x.toFixed(1), y: +c.y.toFixed(1) },
-        rx: +rx.toFixed(1), ry: +ry.toFixed(1),
+        shape: { cx: +sh.cx.toFixed(1), cy: +sh.cy.toFixed(1), rx: +rx.toFixed(1), ry: +ry.toFixed(1) },
         probes: [
-          probe('中心', 0, 0),
-          probe('内 0.9rx', 0.9, 0),
-          probe('上 0.9ry', 0, 0.9),
-          probe('外 1.05rx', 1.05, 0),
-          probe('外 1.05ry', 0, 1.05),
-          probe('对角 0.9', 0.9, 0.9)
+          probe('中心', sh.cx, sh.cy),
+          probe('内 0.72rx', sh.cx + 0.72 * rx, sh.cy),
+          probe('上 0.72ry', sh.cx, sh.cy - 0.72 * ry),
+          probe('外 1.25rx', sh.cx + 1.25 * rx, sh.cy),
+          probe('外 1.25ry', sh.cx, sh.cy - 1.25 * ry),
+          probe('环附近 1.12rx', sh.cx + 1.12 * rx, sh.cy + 0.04 * ry)
         ]
       });
     })()`)

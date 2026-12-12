@@ -36,6 +36,7 @@ const els = {
   retTag: $('reticle').querySelector('.r-tag'),
   titleName: $('viewName'),
   titleEn: $('viewEn'),
+  titleblock: $('titleblock'),
   hintbar: $('hintbar'),
   hint: $('hint'),
   specBadge: $('specBadge'),
@@ -83,6 +84,7 @@ const els = {
   dossierFacts: $('dossierFacts'),
   dossierClose: $('dossierClose'),
   backBtn: $('backBtn'),
+  moonCardBtn: $('moonCardBtn'),
   scaleSwitch: $('scaleSwitch'),
   scaleNote: $('scaleNote'),
   scaleOpts: document.querySelectorAll('.scale-opt'),
@@ -112,6 +114,10 @@ const els = {
   ringClose: $('ringClose'),
   ringBody: $('ringBody'),
   ringNote: $('ringNote'),
+  orbit: $('orbit'),
+  orbitClose: $('orbitClose'),
+  orbitBody: $('orbitBody'),
+  orbitNote: $('orbitNote'),
   wind: $('wind'),
   windClose: $('windClose'),
   windBody: $('windBody'),
@@ -219,6 +225,7 @@ const deepScenes = new Map(); // planetId → DeepInterior（推测剖面）
 let groundKey = 'mercury'; // 当前地表是谁：行星 id 或卫星 id
 let groundPinned = false; // true = 从卫星支线进来的（层级不随 p 走）
 let groundStay = 1; // 卫星支线是从第几层进来的
+let groundMoon = null; // 当前地表对应的卫星（点「卫星资料」用）
 
 /** 这颗行星的视图链：第 0 层永远是 space */
 function viewChain(id) {
@@ -292,6 +299,13 @@ window.__demo = {
   quality,
   runCalibration,
   gestureAction,
+  // 验收脚本用：浮层/卫星卡的开关与当前状态
+  openModal,
+  closeModal,
+  getActiveModal: () => activeModal,
+  openDossier,
+  closeDossier,
+  isDossierOpen: () => !els.dossier.hidden,
   getCloseup,
   closeup: closeupScene,
   grounds,
@@ -502,7 +516,7 @@ function layoutModal(kind) {
   else if (kind === 'density') layoutDensity();
 }
 
-const MODAL_KINDS = ['size', 'density', 'air', 'ring', 'inside', 'wind'];
+const MODAL_KINDS = ['size', 'density', 'air', 'ring', 'inside', 'wind', 'orbit'];
 
 function modalEl(kind) {
   if (kind === 'size') return els.compare;
@@ -510,6 +524,7 @@ function modalEl(kind) {
   if (kind === 'air') return els.air;
   if (kind === 'ring') return els.ring;
   if (kind === 'wind') return els.wind;
+  if (kind === 'orbit') return els.orbit;
   return els.inside;
 }
 
@@ -522,6 +537,7 @@ function openModal(kind) {
   else if (kind === 'ring') buildRingPanel(cardPlanet?.surface?.ring);
   else if (kind === 'inside') buildInsidePanel(cardPlanet?.below?.inside);
   else if (kind === 'wind') buildWindPanel(cardPlanet?.surface?.wind);
+  else if (kind === 'orbit') buildOrbitPanel(groundMoon?.orbit);
   else if (kind === 'size' || kind === 'density') prepareCompare(activePlanet || cardPlanet);
 
   const el = modalEl(kind);
@@ -570,6 +586,7 @@ for (const [section, btn] of [
   [els.air, els.airClose],
   [els.ring, els.ringClose],
   [els.wind, els.windClose],
+  [els.orbit, els.orbitClose],
   [els.inside, els.insideClose],
 ]) {
   btn.addEventListener('click', (e) => {
@@ -975,6 +992,53 @@ function buildRingPanel(d) {
   els.ringNote.textContent = d.note || '';
 }
 
+/* ---------------- 火卫一轨道：为什么从西边升起 ----------------
+   两个时间放同一条比例尺：火星自转 24.62 h，火卫一公转 7.66 h。
+   倍数（3.2 圈）和"一天两次"都在这里算，不写死。 */
+function buildOrbitPanel(d) {
+  if (!d) {
+    els.orbitBody.replaceChildren();
+    els.orbitNote.textContent = '轨道数据还没准备好。';
+    return;
+  }
+
+  const periodRatio = d.marsDayH / d.phobosPeriodH;
+  const radiusRatio = d.orbitRadiusKm / d.marsRadiusKm;
+
+  const row = (label, value, pct, cls = '') => {
+    const line = document.createElement('div');
+    line.className = 'orbit-row';
+    const name = document.createElement('b');
+    name.textContent = label;
+    const track = document.createElement('span');
+    track.className = 'orbit-track';
+    const fill = document.createElement('span');
+    fill.className = `orbit-fill ${cls}`.trim();
+    fill.style.width = `${Math.max(2, Math.min(100, pct))}%`;
+    track.append(fill);
+    const val = document.createElement('i');
+    val.textContent = value;
+    line.append(name, track, val);
+    return line;
+  };
+
+  const punch = document.createElement('p');
+  punch.className = 'orbit-punch';
+  punch.innerHTML =
+    `火星自转一圈，火卫一已经绕了 <b>${periodRatio.toFixed(1)} 圈</b>；` +
+    `它的轨道半径只有火星半径的 <b>${radiusRatio.toFixed(1)} 倍</b>——` +
+    `所以在火星地面上看，它从西边升起、东边落下，一天能看两次。`;
+
+  els.orbitBody.replaceChildren(
+    row('火星自转', `${d.marsDayH.toFixed(2)} h`, 100, 'mars'),
+    row('火卫一公转', `${d.phobosPeriodH.toFixed(2)} h`, (d.phobosPeriodH / d.marsDayH) * 100),
+    row('火星半径', `${d.marsRadiusKm.toLocaleString('en-US')} km`, (d.marsRadiusKm / d.orbitRadiusKm) * 100, 'mars'),
+    row('火卫一轨道', `${d.orbitRadiusKm.toLocaleString('en-US')} km`, 100),
+    punch
+  );
+  els.orbitNote.textContent = d.note || '';
+}
+
 /* ---------------- 没有地面：一层层往下 ----------------
    土星没有"地表"这一层，往下只是同一团流体在加压。 */
 function buildInsidePanel(d) {
@@ -1074,7 +1138,7 @@ function buildMarks(marks) {
       el.dataset.anchor = m.anchor;
       if (kind) {
         el.type = 'button';
-        el.setAttribute('aria-label', `${m.label}：对比土星和地球`);
+        el.setAttribute('aria-label', `${m.label}：${m.tag || '打开知识浮层'}`);
       }
 
       const dot = document.createElement('span');
@@ -1096,7 +1160,7 @@ function buildMarks(marks) {
       if (kind) {
         const tag = document.createElement('span');
         tag.className = 'm-tag';
-        tag.textContent = '对比地球';
+        tag.textContent = m.tag || '对比地球';
         body.append(tag);
         el.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1129,6 +1193,8 @@ function applyView(next) {
   // 换场景时着色器要编译，先别把这几十毫秒当成掉帧
   quality.grace(1.2);
   viewMode = next;
+  // 太空→近景不闪白（用 canvas 透明度过渡），但把下一次层级切换的闪光颜色先备好
+  setFlashTint(activePlanet?.id);
   moonSel = null;
   armedOnBody = false;
   if (next !== 'space' && next !== 'closeup') armed = false; // 进下一层要重新捏合解锁
@@ -1144,11 +1210,12 @@ function applyView(next) {
   // "返回"按钮只给支线（土卫六 / 卫星地表）
   const branch = next === 'titan' || (next === 'ground' && groundPinned);
   els.backBtn.hidden = !branch;
+  if (els.moonCardBtn) els.moonCardBtn.hidden = !branch;
   if (next === 'titan') els.backBtn.textContent = moonFrom === 'closeup' ? '← 返回近景' : '← 返回云顶';
   if (next === 'ground' && groundPinned) els.backBtn.textContent = '← 返回近景';
 
-  // 卫星资料卡只在近景 / 云顶这两层有效
-  if (next !== 'top' && next !== 'closeup' && next !== 'planet') closeDossier();
+  // 换层时把卫星资料卡收掉：地表上再点「卫星资料」才重新打开
+  closeDossier();
 
   const isSaturn = activePlanet?.id === 'saturn';
   if (next !== 'ground') groundPinned = false;
@@ -1203,18 +1270,20 @@ function applyView(next) {
   } else if (next === 'ground') {
     // 从层链走进来的地表用当前行星自己的配置；卫星支线才保留 groundKey
     if (!groundPinned) groundKey = GROUND_CFG[activePlanet?.id] ? activePlanet.id : 'mercury';
+    groundMoon = (activePlanet?.moons ?? []).find((m) => m.id === groundKey) ?? null;
     if (GROUND_CFG[groundKey]) {
       const g = getGround(groundKey);
       g.resize();
       g.activate();
-      // 卫星支线沿用母星的地表场景，不挂母星的标注
-      buildMarks(groundPinned ? [] : activePlanet?.ground?.marks ?? []);
+      // 卫星支线挂这颗卫星自己的地表标注；行星地表才挂母星的标注
+      buildMarks(groundPinned ? groundMoon?.surfaceMarks ?? [] : activePlanet?.ground?.marks ?? []);
     }
   } else if (next === 'titan' && titanMoon) {
     titan.resize();
     titan.activate();
     buildMarks(titanMoon.surfaceMarks ?? []);
   }
+  pulseTitle();
 }
 
 /** 每一层的中文名（"往下"按钮和标题共用） */
@@ -1350,6 +1419,34 @@ function closeDossier() {
   if (els.dossier) els.dossier.hidden = true;
 }
 
+/* 进入某一层时闪一下的颜色：按目标行星的大气色给，别让天王星/海王星
+   也闪一层暖金色。键是 activePlanet?.id。 */
+const FLASH_TINT = {
+  saturn: ['rgba(255,246,228,0.98)', 'rgba(255,200,148,0.92)'],
+  jupiter: ['rgba(255,244,222,0.98)', 'rgba(232,178,112,0.92)'],
+  uranus: ['rgba(232,255,255,0.98)', 'rgba(126,214,224,0.92)'],
+  neptune: ['rgba(226,236,255,0.98)', 'rgba(96,132,226,0.92)'],
+  earth: ['rgba(238,248,255,0.98)', 'rgba(118,176,232,0.92)'],
+  mars: ['rgba(255,232,214,0.98)', 'rgba(206,112,68,0.92)'],
+  venus: ['rgba(255,246,214,0.98)', 'rgba(232,192,112,0.92)'],
+  mercury: ['rgba(248,244,238,0.98)', 'rgba(172,146,126,0.92)'],
+};
+
+function setFlashTint(id) {
+  const [a, b] = FLASH_TINT[id] ?? FLASH_TINT.saturn;
+  els.flash.style.setProperty('--flash-a', a);
+  els.flash.style.setProperty('--flash-b', b);
+}
+
+/** 每一层结束后短暂亮起的标题（层级切换的"场面"跟着一起变） */
+function pulseTitle() {
+  if (!els.titleblock) return;
+  els.titleblock.classList.remove('pulse');
+  // 强制 reflow，连续两次切层也能重新触发
+  void els.titleblock.offsetWidth;
+  els.titleblock.classList.add('pulse');
+}
+
 function switchView(next) {
   if (next === viewMode || viewSwitching) return;
 
@@ -1361,6 +1458,7 @@ function switchView(next) {
 
   // 共用画布的场景之间：闪一下再换
   viewSwitching = true;
+  setFlashTint(activePlanet?.id);
   els.flash.classList.add('on');
   setTimeout(() => applyView(next), 300);
   setTimeout(() => {
@@ -1477,10 +1575,14 @@ function gestureAction(pose) {
     return;
   }
 
-  // 卫星资料卡不是模态，但手势模式下没有指针、那个 × 点不到：也用五指聚拢关
-  if (!els.dossier.hidden && pose === 'fist') {
-    closeDossier();
-    cmdLockUntil = performance.now() + 500;
+  // 卫星资料卡不是模态，但手势模式下没有指针、那个 × 点不到：也用五指聚拢关。
+  // 和浮层一样，卡片开着时**其他手势一律不生效**（否则捏合会在卡片后面又选星/开浮层，
+  // 看起来就像"随便一个手势都能把卡片弄没"）。鼠标模式不受影响。
+  if (!els.dossier.hidden) {
+    if (pose === 'fist') {
+      closeDossier();
+      cmdLockUntil = performance.now() + 500;
+    }
     return;
   }
 
@@ -1807,7 +1909,7 @@ window.addEventListener('pointerdown', (e) => {
   // 资料卡上的点击不触发层级跳转
   if (e.target.closest('#dossier')) return;
   // 知识点浮层是模态的：点在它上面（背板）只负责关闭，别同时退回上一层
-  if (e.target.closest('#compare, #density, #air, #ring, #inside, #wind')) return;
+  if (e.target.closest('#compare, #density, #air, #ring, #inside, #wind, #orbit')) return;
   if (e.target.closest('.sky-moon')) return;
 
   // 土卫六地表 / 水星近景：任意点击 = 返回
@@ -2137,7 +2239,21 @@ els.dossierClose.addEventListener('click', (e) => {
 
 els.backBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  switchView('top');
+  // 卫星地表返回进入前那一层（近景或云顶），别再一律回云顶
+  if (viewMode === 'ground' && groundPinned) {
+    const chain = viewChain(activePlanet?.id);
+    switchView(chain[Math.min(groundStay, chain.length - 1)]);
+  } else if (viewMode === 'titan') {
+    switchView(moonFrom);
+  } else {
+    switchView('top');
+  }
+});
+
+els.moonCardBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const m = viewMode === 'titan' ? titanMoon : groundMoon;
+  if (m) openDossier(m);
 });
 
 /* ---------------- 主循环 ---------------- */
@@ -2274,16 +2390,16 @@ function tick(now) {
   els.reticle.classList.toggle('hot', overPlanet || overCloseupTarget);
   els.reticle.classList.toggle('armed', armed && mode === 'hand');
 
-  // 握拳退回要按住；浮层打开时也靠它关闭，所以这两种状态都要给进度反馈
+  // 握拳退回要按住；浮层/卫星资料卡打开时也靠它关闭，所以这几种状态都要给进度反馈
   const holdP =
-    mode === 'hand' && (armed || activeModal) && tracker.candidate === 'fist'
+    mode === 'hand' && (armed || activeModal || !els.dossier.hidden) && tracker.candidate === 'fist'
       ? tracker.candidateProgress
       : 0;
   els.reticle.classList.toggle('holding', holdP > 0.03);
   els.retTag.textContent =
     holdP > 0.03
       ? `保持 ${Math.round(holdP * 100)}%`
-      : activeModal && mode === 'hand'
+      : (activeModal || !els.dossier.hidden) && mode === 'hand'
         ? '五指聚拢关闭'
         : armed && mode === 'hand'
           ? '已解锁'

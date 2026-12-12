@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { screenRay, rayEllipsoidAt } from './hit-test.js';
 import { wrapSurfaceTextures } from './surface-map.js';
 import { MOON_SKY } from './layers.js';
 
@@ -63,16 +64,21 @@ export const PLANET_SETUP = {
   uranus: {
     name: '天王星', rKm: 25559, polarKm: 24973, au: 19.19, tiltDeg: 97.8,
     camDistR: 3.6, camLat: 0.30, camAz: 0.42, phaseDeg: 58,
-    kind: 'clouds', map: 'uranus', gain: 1.0, bump: 0.4, spin: 0.02,
+    kind: 'clouds', map: 'uranus', gain: 1.02, bump: 0.4, spin: 0.02,
+    // 可见光下几乎无特征；按 NASA/旅行者 2 号对比度拉伸影像补极弱的纬向带纹
+    bandAmt: 0.28, spin0: 1.1,
     terminator: 0.52, limb: 0.42, base: '#9cc9ce',
-    atmo: { color: '#a8e2e8', strength: 0.55, scale: 1.01 },
+    atmo: { color: '#a8e2e8', strength: 0.82, scale: 1.01 },
   },
   neptune: {
     name: '海王星', rKm: 24764, polarKm: 24341, au: 30.07, tiltDeg: 28.3,
     camDistR: 3.6, camLat: -0.18, camAz: 0.42, phaseDeg: 58,
-    kind: 'clouds', map: 'neptune', gain: 1.15, bump: 0.4, spin: 0.03,
+    kind: 'clouds', map: 'neptune', gain: 0.96, bump: 0.4, spin: 0.03,
+    // 贴图是 1989 年旅行者 2 号的真实圆柱图，大暗斑已经烤进影像里，
+    // 不再叠程序化暗斑；spin0 让大暗斑在进场时正对镜头。
+    bandAmt: 0.14, spotAmt: 0, spin0: 5.39,
     terminator: 0.52, limb: 0.42, base: '#2c457f',
-    atmo: { color: '#8fa8e8', strength: 0.55, scale: 1.01 },
+    atmo: { color: '#8fa8e8', strength: 0.85, scale: 1.01 },
   },
 };
 
@@ -367,11 +373,18 @@ const FRAG = /* glsl */ `
     vec3 albedo = texture2D(uAlbedoTex, vUv).rgb;
 
     /* 冰巨星的影像几乎是纯色，直接贴会像一块蓝塑料。
-       按纬度补一层很弱的带纹；海王星再给一个暗斑（1989 年旅行者 2 号拍到的那只）。 */
+       按**贴图自己的经纬度**补一层很弱的带纹（以前用世界法线的 y，天王星
+       躺着转 97.8°，带纹会跟着世界赤道走，和自转轴对不上）。
+       强度只做"对比度拉伸"级别，不画不存在的大风暴。 */
     if (uBandAmt > 0.001) {
-      float lat0 = asin(clamp(normalize(vNormal).y, -1.0, 1.0));
-      float bb = sin(lat0 * 22.0 + 1.2) * 0.5 + sin(lat0 * 7.0 - 0.6) * 0.5;
-      albedo *= 1.0 + uBandAmt * bb * 0.55;
+      float lat0 = (vUv.y - 0.5) * 3.14159265;
+      float lon0 = (vUv.x - 0.5) * 6.2831853;
+      float bb = sin(lat0 * 22.0 + 1.2) * 0.45
+               + sin(lat0 * 7.0 - 0.6) * 0.35
+               + sin(lat0 * 47.0 + 0.4) * 0.20;
+      // 沿经度扭一下，让带纹不是完美同心圆
+      float wisp = fbm2(vec2(lon0 * 2.4 + lat0 * 1.6, lat0 * 9.0 + 3.0)) - 0.5;
+      albedo *= 1.0 + uBandAmt * (bb * 0.35 + wisp * 0.18);
     }
     if (uSpotAmt > 0.001) {
       float dd = distance(normalize(vNormal), normalize(uSpotDir));
@@ -417,8 +430,10 @@ const FRAG = /* glsl */ `
     col *= mix(1.0 - uLimb, 1.0, pow(mu, 0.5));
     col = mix(col * 0.012, col, day);
 
-    /* 大气临边：直接在球面上算，不套壳（套壳会看到"两层环"） */
-    col += uAtmoCol * pow(1.0 - mu, 4.0) * uAtmo * day;
+    /* 大气临边：直接在球面上算，不套壳（套壳会看到"两层环"）。
+       冰巨星的甲烷霾在迎光边缘会前向散射，给一圈更亮的冷色细边。 */
+    float forward = pow(max(dot(-V, L), 0.0), 1.6);
+    col += uAtmoCol * pow(1.0 - mu, 3.2) * uAtmo * day * (0.55 + 1.15 * forward);
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -999,6 +1014,8 @@ export class PlanetCloseup {
     // 自转轴倾角：天王星 97.8°（几乎躺着转）、金星 177.4°（倒着转）
     this.holder.rotation.z = (setup.tiltDeg * Math.PI) / 180;
     this.holder.rotation.y = 0;
+    // 每颗星进场时给一个固定自转角：海王星用它把 1989 年大暗斑转到正对镜头
+    this.planet.rotation.y = setup.spin0 ?? 0;
     this.planet.visible = true;
 
     // 贴图：有就用，没有先挂纯色然后把合成排上
@@ -1042,14 +1059,15 @@ export class PlanetCloseup {
     moons.forEach((m, i) => {
       const sky = MOON_SKY[m.id];
       if (!sky) return;
-      /* 摆位：以"镜头所在方位"为基准左右铺开（±1.3 rad），上下略微错开。
-         以前用绝对经度，结果有卫星正好在镜头和星球之间，怼脸放得老大。 */
+      /* 摆位：以"镜头所在方位"为基准左右铺开（±1.3 rad），上下按序号错开。
+         以前只按 sky.lat 排，四颗卫星会挤在同一条水平线上，标签互相压住。
+         现在用 i/(n-1) 把竖直方向也铺开，再保留一点 lat 的个体差异。 */
       const n = moons.length;
-      // 全部铺在右侧弧上（左边是资料卡，铺过去会被挡）
       const spread = n > 1 ? 0.42 + (i / (n - 1)) * 1.75 : 0.5;
       const az = (this.setup.camAz ?? 0.42) + spread;
-      const el = (sky.lat - 0.3) * 0.95 + (i % 2 ? 0.06 : -0.04);
-      const rad = rKm * 2.0;
+      const slot = n > 1 ? i / (n - 1) - 0.5 : 0;
+      const el = slot * 0.42 + (sky.lat - 0.3) * 0.30;
+      const rad = rKm * (2.0 + (i % 2) * 0.12);
       const pos = new THREE.Vector3(
         Math.sin(az) * Math.cos(el) * rad,
         Math.sin(el) * rad,
@@ -1087,12 +1105,12 @@ export class PlanetCloseup {
           depthWrite: false,
           depthTest: false,
           blending: THREE.AdditiveBlending,
-          opacity: 0.1,
+          opacity: 0.07,
           fog: false,
         })
       );
       marker.position.copy(pos);
-      marker.scale.setScalar(moonR * 1.62);
+      marker.scale.setScalar(moonR * 1.45);
       marker.renderOrder = 4;
       this.moonGroup.add(marker);
 
@@ -1118,8 +1136,6 @@ export class PlanetCloseup {
   activate() {
     this.targetYaw = 0;
     this.targetPitch = 0;
-    // 进场后量一次"画面上这颗行星在哪"（解析投影和后期链输出会差一截）
-    this._needCalib = true;
   }
 
   look(nx, ny) {
@@ -1151,11 +1167,6 @@ export class PlanetCloseup {
 
     this.stars.position.copy(this.camera.position);
 
-    if (this._needCalib) {
-      this._needCalib = false;
-      this._calibrateHitScreen();
-    }
-
     if (this.film) {
       if (this.film.noPost) this.renderer.render(this.scene, this.camera);
       else this.film.renderExternal(this.scene, this.camera, this.SUN_DIR);
@@ -1177,23 +1188,42 @@ export class PlanetCloseup {
     return { x: (p.x * 0.5 + 0.5) * w, y: (-p.y * 0.5 + 0.5) * h, radiusPx, visible: p.z < 1 };
   }
 
+  /** 准星是否压在星球本体上。
+      射线先变到 holder 局部坐标（holder 带自转轴倾角与半径缩放），
+      再和 (r, r·uFlat, r) 椭球求交。环/卫星是别的 mesh，不会误判。 */
   hitTest(px, py) {
-    // 轮廓按椭圆判定（rx / ry 各自量），准星压在星球本体上才算命中
-    if (this.hitCenter && this.hitRx > 4 && this.hitRy > 4) {
-      const dx = (px - this.hitCenter.x) / this.hitRx;
-      const dy = (py - this.hitCenter.y) / this.hitRy;
-      const d = Math.hypot(dx, dy);
-      return {
-        hit: d <= 1,
-        cx: this.hitCenter.x,
-        cy: this.hitCenter.y,
-        dist: d * Math.min(this.hitRx, this.hitRy),
-        reach: Math.min(this.hitRx, this.hitRy),
-      };
-    }
+    if (!this.setup) return { hit: false, cx: 0, cy: 0, dist: Infinity, reach: 0 };
+    const ray = this._hitRay || (this._hitRay = new THREE.Ray());
+    screenRay(this.camera, this.canvas, px, py, ray);
+
+    this.holder.updateMatrixWorld();
+    const inv = this._hitInv || (this._hitInv = new THREE.Matrix4());
+    inv.copy(this.holder.matrixWorld).invert();
+    const o = (this._hitOrigin || (this._hitOrigin = new THREE.Vector3()))
+      .copy(ray.origin)
+      .applyMatrix4(inv);
+    const d = (this._hitDir || (this._hitDir = new THREE.Vector3()))
+      .copy(ray.direction)
+      .transformDirection(inv);
+    const flat = this._mat.uniforms.uFlat.value;
+    const r = this.setup.rKm;
+    const { hit } = rayEllipsoidAt(o, d, r, r * flat, r);
+
     const p = this.projectPlanet();
-    const d = Math.hypot(px - p.x, py - p.y);
-    return { hit: p.visible && d < p.radiusPx * 1.04, cx: p.x, cy: p.y, dist: d, reach: p.radiusPx };
+    return {
+      hit: p.visible && hit,
+      cx: p.x,
+      cy: p.y,
+      dist: Math.hypot(px - p.x, py - p.y),
+      reach: p.radiusPx,
+    };
+  }
+
+  /** 调试用：本体当前在屏幕上的中心与赤道/极半径（CSS 像素） */
+  debugHitShape() {
+    const p = this.projectPlanet();
+    const flat = this.setup ? this.setup.polarKm / this.setup.rKm : 1;
+    return { cx: p.x, cy: p.y, rx: p.radiusPx, ry: p.radiusPx * flat, visible: p.visible };
   }
 
   project(key) {
@@ -1212,74 +1242,6 @@ export class PlanetCloseup {
     };
   }
 
-  /** 用一帧红色掩码量出"画面上这颗行星真实的圆心和半径"（CSS 像素）
-      解析投影和后期链输出实测会差一截，所以以画面为准；调用后必须紧接着正常渲染一帧。 */
-  _calibrateHitScreen() {
-    if (!this.planet || !this.setup) return;
-    const film = this.film;
-    const renderer = film ? film.renderer : this.renderer;
-    const canvas = renderer.domElement;
-    if (!canvas.clientWidth || (typeof document !== 'undefined' && document.hidden)) return;
-    const gl = renderer.getContext();
-
-    const hidden = [];
-    for (const o of this.scene.children) {
-      if (o !== this.holder && o.visible) {
-        o.visible = false;
-        hidden.push(o);
-      }
-    }
-    const oldMat = this.planet.material;
-    this.planet.material = new THREE.MeshBasicMaterial({ color: 0xff0000, toneMapped: false });
-
-    try {
-      if (film && !film.noPost) film.renderExternal(this.scene, this.camera, this.SUN_DIR);
-      else renderer.render(this.scene, this.camera);
-
-      const w = canvas.width;
-      const h = canvas.height;
-      const buf = new Uint8Array(w * h * 4);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-
-      let n = 0;
-      let sx = 0;
-      let sy = 0;
-      let minX = w;
-      let maxX = -1;
-      let minY = h;
-      let maxY = -1;
-      for (let y = 0; y < h; y += 2) {
-        for (let x = 0; x < w; x += 2) {
-          const i = (y * w + x) * 4;
-          if (buf[i] > 240 && buf[i + 1] < 40 && buf[i + 2] < 40) {
-            n++;
-            sx += x;
-            sy += y;
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-      if (n > 40) {
-        const dpr = w / (canvas.clientWidth || w);
-        this.hitCenter = {
-          x: (minX + maxX) / 2 / dpr,
-          y: (h - (minY + maxY) / 2) / dpr,
-        };
-        this.hitRx = Math.max(4, (maxX - minX) / 2 / dpr);
-        this.hitRy = Math.max(4, (maxY - minY) / 2 / dpr);
-        this.hitRadius = Math.max(this.hitRx, this.hitRy);
-      }
-    } catch (e) {
-      console.warn('[planetview] 命中圈标定失败，退回解析投影', e);
-    } finally {
-      this.planet.material = oldMat;
-      for (const o of hidden) o.visible = true;
-    }
-  }
-
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
@@ -1287,8 +1249,5 @@ export class PlanetCloseup {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
 
-    // 尺寸变了，命中圈要重新量
-    this.hitCenter = null;
-    this._needCalib = true;
   }
 }

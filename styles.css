@@ -41,16 +41,22 @@ html, body {
 body.surface #scene { opacity: 0; }
 body.surface #surface { opacity: 1; }
 
-/* 云顶 ⇄ 云层之下：闪一下，遮住两张场景之间的硬切 */
+/* 云顶 ⇄ 云层之下：闪一下，遮住两张场景之间的硬切。
+   颜色由 JS 按目标行星换（天王星冷青、海王星深蓝、土星暖金），
+   进入层级时一闪而过的是"那颗星的大气色"，而不是一层通用的白。 */
 #flash {
+  --flash-a: rgba(255, 246, 228, 0.98);
+  --flash-b: rgba(255, 200, 148, 0.92);
   position: fixed; inset: 0;
   z-index: 55;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(70% 70% at 50% 42%, rgba(255, 246, 228, 0.98), rgba(255, 200, 148, 0.92));
-  transition: opacity 0.28s ease;
+  background: radial-gradient(70% 70% at 50% 42%, var(--flash-a), var(--flash-b));
+  transition: opacity 0.28s ease, transform 0.55s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transform: scale(1);
+  will-change: opacity, transform;
 }
-#flash.on { opacity: 1; }
+#flash.on { opacity: 1; transform: scale(1.035); }
 
 /* 云顶里的知识标注：位置每帧由 3D 锚点投影过来 */
 .marks {
@@ -242,6 +248,18 @@ body.ground #vignette { background: none; }
   margin-top: 8px;
   font-size: 11px; letter-spacing: .34em;
   color: var(--ink-faint);
+}
+
+/* 每进一层，标题轻轻亮起：给"进入层级"一个比硬切更顺的收尾 */
+#titleblock.pulse .view-name {
+  animation: title-rise .62s cubic-bezier(.2, .7, .2, 1) both;
+}
+#titleblock.pulse .view-en {
+  animation: title-rise .72s cubic-bezier(.2, .7, .2, 1) both;
+}
+@keyframes title-rise {
+  from { opacity: .15; transform: translateY(7px) scale(.988); filter: blur(2px); }
+  to   { opacity: 1;   transform: translateY(0) scale(1);     filter: blur(0); }
 }
 
 /* ---------- 行星知识卡 ---------- */
@@ -838,7 +856,8 @@ body.ground #vignette { background: none; }
 /* ---------- 土星环：宽度 vs 厚度 / 风速：三条同比例横条 ---------- */
 .ring,
 .inside,
-.wind {
+.wind,
+.orbit {
   position: fixed;
   inset: 0;
   z-index: 65;
@@ -852,7 +871,8 @@ body.ground #vignette { background: none; }
 }
 .ring[hidden],
 .inside[hidden],
-.wind[hidden] { display: none; }
+.wind[hidden],
+.orbit[hidden] { display: none; }
 
 .ring-body {
   flex: 1;
@@ -923,6 +943,27 @@ body.ground #vignette { background: none; }
   color: rgba(232, 237, 247, 0.8);
 }
 .ring-punch b { color: var(--gold); }
+
+/* 火卫一轨道：两条同比例时间条 */
+.orbit-body { display: flex; flex-direction: column; gap: 13px; padding: 10px 2px 4px; }
+.orbit-row { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ink-dim); }
+.orbit-row > b { width: 76px; text-align: right; font-weight: 500; color: var(--ink); }
+.orbit-track {
+  position: relative; flex: 1; height: 16px; border-radius: 999px;
+  background: rgba(160, 190, 235, 0.10); overflow: hidden;
+}
+.orbit-fill {
+  position: absolute; inset: 0 auto 0 0; border-radius: 999px;
+  background: linear-gradient(90deg, rgba(240, 201, 135, 0.42), rgba(240, 201, 135, 0.92));
+}
+.orbit-fill.mars { background: linear-gradient(90deg, rgba(196, 122, 78, 0.42), rgba(226, 148, 96, 0.92)); }
+.orbit-row > i { width: 108px; font-style: normal; color: var(--ink); font-variant-numeric: tabular-nums; }
+.orbit-punch {
+  margin: 2px 0 0; padding: 10px 12px; border-left: 2px solid var(--gold-dim);
+  background: rgba(240, 201, 135, 0.055); border-radius: 0 8px 8px 0;
+  font-size: 11.5px; line-height: 1.7; color: var(--ink-dim);
+}
+.orbit-punch b { color: var(--gold); font-weight: 600; }
 
 /* ---------- 没有地面：往下一直是流体 ---------- */
 .inside-col {
@@ -1138,6 +1179,7 @@ body.surface:not(.top):not(.below):not(.titan):not(.ground):not(.under):not(.dee
 .d-facts dt { color: rgba(232, 237, 247, 0.42); letter-spacing: 0.14em; }
 .d-facts dd { margin: 0; color: var(--ink); text-align: right; }
 .d-src { margin: 14px 0 0; font-size: 9.5px; letter-spacing: 0.1em; color: var(--ink-faint); }
+.d-hint { margin: 10px 0 0; font-size: 9.5px; letter-spacing: 0.06em; color: rgba(240, 201, 135, 0.62); }
 
 /* 土卫六地表上的返回按钮 */
 .back-btn {
@@ -1156,6 +1198,9 @@ body.surface:not(.top):not(.below):not(.titan):not(.ground):not(.under):not(.dee
   cursor: pointer;
 }
 .back-btn:hover { color: var(--ink); border-color: var(--gold-dim); }
+
+/* 卫星地表：资料卡入口放在返回按钮下面，别抢"返回"那一下 */
+.moon-card-btn { top: calc(clamp(20px, 4vh, 40px) + 46px); }
 
 /* 深处的"推测"标注：必须常驻，不能冒充实拍 */
 .spec-badge {

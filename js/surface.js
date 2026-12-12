@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { screenRay, rayEllipsoid } from './hit-test.js';
+import { pixelRatioFor } from './quality.js';
 
 /* ============================================================
    土星 · 近景（太空视角）
@@ -959,8 +961,9 @@ export class SurfaceScene {
     this.quality = q;
     let dirty = false;
 
-    // 上限放到 2.0：以前压到 1.5，2x 屏上等于先缩再放大，画面会发软
-    const pr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, q.pixelRatio, 2.0));
+    // 上限放到 2.0：以前压到 1.5，2x 屏上等于先缩再放大，画面会发软。
+    // 1x 屏按档位做超采样（见 quality.js 的 pixelRatioFor），否则永远只有 1.0。
+    const pr = pixelRatioFor(q);
     if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.001) {
       this.renderer.setPixelRatio(pr);
       dirty = true;
@@ -1020,8 +1023,12 @@ export class SurfaceScene {
     this.uSunUV.value.set(sp.x / dirLen, sp.y / dirLen);
 
     r.setRenderTarget(null);
-    const dbuf = r.getDrawingBufferSize(this._v2 || (this._v2 = new THREE.Vector2()));
-    r.setViewport(0, 0, dbuf.x, dbuf.y);
+    /* 注意：setViewport 收的是 CSS 像素，内部再乘 pixelRatio。
+       以前这里传的是 getDrawingBufferSize()（已经是设备像素），
+       pixelRatio > 1 时视口会被再放大一次，整个画面往右下偏、星球也被放大——
+       升到 1.5 倍超采样后这个老 bug 才暴露出来。 */
+    const screen = r.getSize(this._v2 || (this._v2 = new THREE.Vector2()));
+    r.setViewport(0, 0, screen.x, screen.y);
     r.setScissorTest(false);
     this.quad.material = this.matComposite;
     r.render(this.quadScene, this.quadCam);
@@ -1032,9 +1039,6 @@ export class SurfaceScene {
   activate() {
     this.targetYaw = 0;
     this.targetPitch = 0;
-    // 进场时用一帧"红色掩码"量一下土星在屏幕上的真实位置：
-    // 解析投影和后期链输出过的不一定是同一个位置（截图实测会偏），所以以画面为准。
-    this._needCalib = true;
   }
 
   look(nx, ny) {
@@ -1064,12 +1068,6 @@ export class SurfaceScene {
     this._placeCamera(this.yaw + driftYaw, this.pitch + driftPitch);
 
     this.stars.position.copy(this.camera.position);
-
-    // 进场后先量一次"画面上土星在哪"，再正常渲染这一帧（红色掩码帧会被覆盖，不会闪）
-    if (this._needCalib) {
-      this._needCalib = false;
-      this._calibrateHitScreen();
-    }
 
     if (this.noPost) {
       this.renderer.setRenderTarget(null);
@@ -1139,91 +1137,29 @@ export class SurfaceScene {
     };
   }
 
-  /** 用一帧红色掩码量出"画面上土星真实的圆心和半径"（CSS 像素）
-      解析投影和后期链输出实测会差一截，所以以画面为准；调用后必须紧接着正常渲染一帧。 */
-  _calibrateHitScreen() {
-    if (!this.planet) return;
-    const r = this.renderer;
-    const canvas = r.domElement;
-    if (!canvas.clientWidth || typeof document !== 'undefined' && document.hidden) return;
-
-    const gl = r.getContext();
-    const hidden = [];
-    for (const o of this.scene.children) {
-      if (o !== this.planet && o.visible) {
-        o.visible = false;
-        hidden.push(o);
-      }
-    }
-    const oldMat = this.planet.material;
-    this.planet.material = new THREE.MeshBasicMaterial({ color: 0xff0000, toneMapped: false });
-
-    try {
-      this._renderPost(this.scene, this.camera);
-      const w = canvas.width;
-      const h = canvas.height;
-      const buf = new Uint8Array(w * h * 4);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-
-      let n = 0;
-      let sx = 0;
-      let sy = 0;
-      let minX = w;
-      let maxX = -1;
-      let minY = h;
-      let maxY = -1;
-      for (let y = 0; y < h; y += 2) {
-        for (let x = 0; x < w; x += 2) {
-          const i = (y * w + x) * 4;
-          if (buf[i] > 240 && buf[i + 1] < 40 && buf[i + 2] < 40) {
-            n++;
-            sx += x;
-            sy += y;
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-      if (n > 40) {
-        const dpr = w / (canvas.clientWidth || w);
-        // 用包围盒而不是质心：扁球（土星）上下被压扁，包围盒才是它真正的轮廓
-        this.hitCenter = {
-          x: (minX + maxX) / 2 / dpr,
-          y: (h - (minY + maxY) / 2) / dpr,
-        };
-        this.hitRx = Math.max(4, (maxX - minX) / 2 / dpr);
-        this.hitRy = Math.max(4, (maxY - minY) / 2 / dpr);
-        this.hitRadius = Math.max(this.hitRx, this.hitRy);
-      }
-    } catch (e) {
-      console.warn('[surface] 命中圈标定失败，退回解析投影', e);
-    } finally {
-      this.planet.material = oldMat;
-      for (const o of hidden) o.visible = true;
-    }
+  /** 准星是否压在土星本体上（用来区分"捏土星"和"捏卫星/环"）。
+      解析射线求交：环是另一个 mesh，射线碰不到它，所以几何上保证"环上不算"。
+      见 js/hit-test.js 顶部注释（以前红色掩码标定失败会导致"环上有反应、本体没反应"）。 */
+  hitTest(px, py) {
+    const ray = this._hitRay || (this._hitRay = new THREE.Ray());
+    screenRay(this.camera, this.canvas, px, py, ray);
+    const { hit } = rayEllipsoid(ray, R_EQ, R_POL, R_EQ);
+    const p = this.projectPlanet();
+    const dx = (px - p.x) / Math.max(1, p.radiusPx);
+    const dy = (py - p.y) / Math.max(1, p.radiusPx * FLAT);
+    return {
+      hit: p.visible && hit,
+      cx: p.x,
+      cy: p.y,
+      dist: Math.hypot(dx, dy) * p.radiusPx,
+      reach: p.radiusPx,
+    };
   }
 
-  /** 准星是否落在土星圆面上（用来区分"捏土星"和"捏卫星"） */
-  hitTest(px, py) {
-    // 优先用进场时量出来的真实轮廓（见 _calibrateHitScreen）
-    // 椭圆判定：扁球的上下边缘不该算命中；正常圆球时 rx≈ry，等价于圆
-    if (this.hitCenter && this.hitRx > 4 && this.hitRy > 4) {
-      const dx = (px - this.hitCenter.x) / this.hitRx;
-      const dy = (py - this.hitCenter.y) / this.hitRy;
-      const d = Math.hypot(dx, dy); // 1.0 = 正好在轮廓上
-      return {
-        hit: d <= 1,
-        cx: this.hitCenter.x,
-        cy: this.hitCenter.y,
-        dist: d * Math.min(this.hitRx, this.hitRy),
-        reach: Math.min(this.hitRx, this.hitRy),
-      };
-    }
+  /** 调试用：土星本体当前在屏幕上的中心与赤道/极半径（CSS 像素） */
+  debugHitShape() {
     const p = this.projectPlanet();
-    const d = Math.hypot(px - p.x, py - p.y);
-    return { hit: p.visible && d < p.radiusPx * 1.04, cx: p.x, cy: p.y, dist: d, reach: p.radiusPx };
+    return { cx: p.x, cy: p.y, rx: p.radiusPx, ry: p.radiusPx * FLAT, visible: p.visible };
   }
 
   /* ---------- 投影 ---------- */
@@ -1253,7 +1189,8 @@ export class SurfaceScene {
     this.camera.updateProjectionMatrix();
 
     const dsize = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    const cap = 2560;
+    // 后期场景 RT 上限：高/中档提到 4096，1x 超采样和 2x 原生屏都不会先缩再放大
+    const cap = (this.quality && this.quality.key === 'low') ? 2560 : 4096;
     const k = Math.min(1, cap / Math.max(dsize.x, 1));
     // 画质档位里的后期分辨率系数：低配把 HDR 场景渲染到更小的 RT 再放大
     const scale = (this.quality && this.quality.rtScale) || 1;
@@ -1265,9 +1202,5 @@ export class SurfaceScene {
     this.rtBright.setSize(this.bw, this.bh);
     this.rtA.setSize(this.bw, this.bh);
     this.rtB.setSize(this.bw, this.bh);
-
-    // 画布尺寸变了，命中圈要重新量
-    this.hitCenter = null;
-    this._needCalib = true;
   }
 }
