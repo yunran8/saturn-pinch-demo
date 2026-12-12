@@ -22,5 +22,8 @@
   "detailScale": 0.075,
   "microBump": 0.42,
   "ambient": 0.025,
-  "gain": 1.15
+  "gain": 1.15,
+  "normal": "io_normal.png",
+  "ao": "io_ao.jpg",
+  "normalStrength": 0.65
 }

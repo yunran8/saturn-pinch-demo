@@ -22,5 +22,8 @@
   "detailScale": 0.04,
   "microBump": 0.18,
   "ambient": 0.1,
-  "gain": 1.35
+  "gain": 1.35,
+  "normal": "titan_normal.png",
+  "ao": "titan_ao.jpg",
+  "normalStrength": 0.65
 }

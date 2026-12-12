@@ -473,14 +473,36 @@ const HF_FRAG = /* glsl */ `
   varying vec3 vNormalW;
   varying vec2 vUv;
   uniform sampler2D uAlbedo;
-  uniform float uHasAlbedo;
+  uniform sampler2D uNormal;
+  uniform sampler2D uAO;
+  uniform sampler2D uDetailNrm;
+  uniform sampler2D uDetailAlb;
+  uniform float uHasAlbedo, uHasNormal, uHasAO;
   uniform vec3 uSunDir, uSunCol;
   uniform vec3 uAlbedoTint;
-  uniform float uGain, uAmbient, uDetailScale, uMicroBump;
+  uniform float uGain, uAmbient, uDetailScale, uMicroBump, uNormalStrength, uFineDetail;
+  uniform float uDetailTile, uDetailBump, uNearDetail;
 
   ${NOISE_GLSL}
 
+  /* 三个尺度的可平铺细节法线：厘米级砾石 / 分米级碎石 / 米级起伏。
+     真实正射影像只有 60–900 m/像素，近景全靠这一层撑住颗粒感，
+     所以来源牌里必须写明"近景细节为程序化补足"。 */
+  vec3 detailNormal(vec2 p) {
+    vec3 n1 = texture2D(uDetailNrm, p / uDetailTile).xyz * 2.0 - 1.0;
+    vec3 n2 = texture2D(uDetailNrm, p / (uDetailTile * 3.7) + vec2(0.37, 0.71)).xyz * 2.0 - 1.0;
+    // 第三层转 41°，打散平铺纹理在掠射角下拖出来的条纹
+    mat2 rot = mat2(0.755, 0.656, -0.656, 0.755);
+    vec3 n3 = texture2D(uDetailNrm, (rot * p) / (uDetailTile * 7.0) + vec2(0.63, 0.21)).xyz * 2.0 - 1.0;
+    return n1 * 0.55 + n2 * 0.5 + n3 * 0.42;
+  }
+
   void main() {
+    vec2 p = vWorld.xz;
+    float dist = length(cameraPosition - vWorld);
+    // 近景权重：几米内最强，几十米外收掉，否则米级噪声在远处会闪
+    float nearF = 1.0 / (1.0 + dist * 0.05);
+    float midF = 1.0 / (1.0 + dist * 0.010);
     /* 真实影像（USGS/NASA 正射）是反照率；Phobos 是灰度 SRC，
        其他卫星按各自的 uAlbedoTint 做冷白/硫磺/橙色显示映射。 */
     vec3 alb = vec3(0.155, 0.148, 0.140);
@@ -489,18 +511,47 @@ const HF_FRAG = /* glsl */ `
       // SRGB 纹理采样已是线性，别再 pow(2.2)（会把地表压暗一整档）
       alb = t * uAlbedoTint;
     }
-    float g1 = fbm2(vWorld.xz * uDetailScale) - 0.5;
-    float g2 = fbm2(vWorld.xz * (uDetailScale * 5.2) + 11.0) - 0.5;
+    float g1 = fbm2(p * uDetailScale) - 0.5;
+    float g2 = fbm2(p * (uDetailScale * 5.2) + 11.0) - 0.5;
     alb *= 1.0 + g1 * 0.20 + g2 * 0.08;
 
+    /* 反照率颗粒：正射影像放大成一张糊图，就靠这层把"马赛克"打散。
+       用可平铺贴图（带 mipmap）而不是噪声，远处不会闪。 */
+    float gl1 = texture2D(uDetailAlb, p / uDetailTile).r;
+    mat2 grot = mat2(0.643, 0.766, -0.766, 0.643);
+    float gl2 = texture2D(uDetailAlb, (grot * p) / (uDetailTile * 4.3) + vec2(0.29, 0.58)).r;
+    float grain = mix(gl1, gl2, 0.45) - 0.5;
+    alb *= 1.0 + grain * uNearDetail * mix(0.10, 0.85, nearF);
+    // 米级斑块 + 十米级色差：近景的"土"要有深浅，不能一整块同色
+    float m1 = fbm2(p * 0.28 + 61.0) - 0.5;
+    float m2 = fbm2(p * 0.055 + 7.0) - 0.5;
+    alb *= 1.0 + m1 * 0.30 * nearF + m2 * 0.40 * midF;
+
     vec3 n = normalize(vNormalW);
+    /* DEM 烘出的世界坐标法线先打底（粗尺度山脊/坑缘，比 512 网格顶点法线细），
+       近景的米级/厘米级细节必须叠在它之上 —— 顺序反了细节会被 mix 掉。 */
+    if (uHasNormal > 0.5) {
+      vec3 nt = texture2D(uNormal, vUv).rgb * 2.0 - 1.0;
+      n = normalize(mix(n, normalize(nt), uNormalStrength));
+    }
+
     // DEM 只有约 100 m/px，近处补一层十米级风化层微起伏（别做太密，会像水波）
-    vec2 p = vWorld.xz;
     float e = 6.0;
     float h0 = fbm2(p * 0.10);
     float hx = fbm2((p + vec2(e, 0.0)) * 0.10);
     float hz = fbm2((p + vec2(0.0, e)) * 0.10);
     n = normalize(n + vec3(-(hx - h0) * uMicroBump, 0.0, -(hz - h0) * uMicroBump));
+
+    // 米级细节：DEM 看不到的颗粒/碎屑，近景靠它撑住，不然地面是一张糊图
+    float fine = fbm2(p * 3.7 + 19.0);
+    float fine2 = fbm2(p * 4.9 + 3.0);
+    float fineAmp = uFineDetail * mix(0.10, 1.1, nearF);
+    n = normalize(n + vec3((fine - 0.5) * fineAmp, 0.0, (fine2 - 0.5) * fineAmp));
+    alb *= 1.0 + (fine - 0.5) * 0.30 * nearF;
+
+    // 可平铺细节法线（厘米/分米级砾石）：近景真正的颗粒感来源
+    vec3 dN = detailNormal(p) * uDetailBump * mix(0.35, 1.0, nearF);
+    n = normalize(n + vec3(dN.x, 0.0, dN.y));
 
     // 反照率最低值：纯黑会让近景变成一块死黑；给一点底噪，但不改变真实结构
     alb = max(alb, vec3(0.035));
@@ -512,6 +563,11 @@ const HF_FRAG = /* glsl */ `
     vec3 col = alb * (uSunCol * max(ndl, 0.0) * uGain + vec3(uAmbient));
     // 环境补光不跟 day 一起归零，否则坑底/背光坡会黑成一块
     col = col * mix(0.02, 1.0, day) + alb * uAmbient * 0.55;
+    // DEM 烘出的天空可见度：坑底/峡谷压暗，山脊保持亮
+    if (uHasAO > 0.5) {
+      float ao = texture2D(uAO, vUv).r;
+      col *= mix(0.42, 1.0, ao);
+    }
 
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -916,7 +972,13 @@ export class GroundScene {
       side: THREE.DoubleSide,
       uniforms: {
         uAlbedo: { value: null },
+        uNormal: { value: null },
+        uAO: { value: null },
+        uDetailNrm: { value: this.detailNrm },
+        uDetailAlb: { value: this.detailAlb },
         uHasAlbedo: { value: 0 },
+        uHasNormal: { value: 0 },
+        uHasAO: { value: 0 },
         uSunDir: { value: this.sunDir },
         uSunCol: { value: new THREE.Color(this.cfg.sunColor) },
         uAlbedoTint: { value: new THREE.Color(...(hf.albedoTint ?? [0.42, 0.40, 0.37])) },
@@ -924,6 +986,11 @@ export class GroundScene {
         uAmbient: { value: hf.ambient ?? 0.02 },
         uDetailScale: { value: hf.detailScale ?? 0.10 },
         uMicroBump: { value: hf.microBump ?? 0.65 },
+        uNormalStrength: { value: hf.normalStrength ?? 0.65 },
+        uFineDetail: { value: hf.fineDetail ?? 0.55 },
+        uDetailTile: { value: hf.detailTile ?? 3.2 },
+        uDetailBump: { value: hf.detailBump ?? 0.9 },
+        uNearDetail: { value: hf.nearDetail ?? 1.0 },
         uTime: { value: 0 },
       },
       vertexShader: HF_VERT,
@@ -949,9 +1016,25 @@ export class GroundScene {
         img.onerror = () => reject(new Error('加载失败：' + file));
         img.src = new URL(file, base).href;
       });
+    const loadImgSafe = (file) =>
+      new Promise((resolve) => {
+        if (!file) {
+          resolve(null);
+          return;
+        }
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = new URL(file, base).href;
+      });
 
-    Promise.all([loadImg(hf.albedo), loadImg(hf.dem)])
-      .then(([albedoImg, demImg]) => {
+    Promise.all([
+      loadImg(hf.albedo),
+      loadImg(hf.dem),
+      loadImgSafe(hf.normal),
+      loadImgSafe(hf.ao),
+    ])
+      .then(([albedoImg, demImg, normalImg, aoImg]) => {
         const tex = new THREE.Texture(albedoImg);
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -960,6 +1043,27 @@ export class GroundScene {
         tex.needsUpdate = true;
         mat.uniforms.uAlbedo.value = tex;
         mat.uniforms.uHasAlbedo.value = 1;
+
+        if (normalImg) {
+          const ntex = new THREE.Texture(normalImg);
+          ntex.colorSpace = THREE.NoColorSpace;
+          ntex.wrapS = THREE.ClampToEdgeWrapping;
+          ntex.wrapT = THREE.ClampToEdgeWrapping;
+          ntex.anisotropy = 8;
+          ntex.needsUpdate = true;
+          mat.uniforms.uNormal.value = ntex;
+          mat.uniforms.uHasNormal.value = 1;
+        }
+        if (aoImg) {
+          const atex = new THREE.Texture(aoImg);
+          atex.colorSpace = THREE.NoColorSpace;
+          atex.wrapS = THREE.ClampToEdgeWrapping;
+          atex.wrapT = THREE.ClampToEdgeWrapping;
+          atex.anisotropy = 8;
+          atex.needsUpdate = true;
+          mat.uniforms.uAO.value = atex;
+          mat.uniforms.uHasAO.value = 1;
+        }
 
         // DEM 8-bit → 真实米数（meta 由 tools/prepare-phobos-terrain.py 算出）
         const cv = document.createElement('canvas');
@@ -1049,8 +1153,125 @@ export class GroundScene {
         const camIdx = iy * nx + ix;
         this.cameraBaseHeight = geo.attributes.position.getY(camIdx);
         this.camera.position.set(camX, this.cameraBaseHeight + (this.cfg.eye ?? 1.7), camZ);
+        this._buildDetailRocks(hf, segX, segY, W, H);
       })
       .catch((e) => console.warn(`[ground] ${hf.label ?? '真实地形'}加载失败，保留暗平面`, e));
+  }
+
+  /* 近景程序化碎石：DEM 分辨率看不到米级颗粒，电影近景靠它把“一张糊图”撑起来。
+     来源牌会写明这是程序化补足，别冒充实拍。 */
+  _buildDetailRocks(hf, segX, segY, W, H) {
+    if (hf.rocks === false || !this.ground?.geometry) return;
+    const count = hf.rockCount ?? 360;
+    if (count <= 0) return;
+    const geo = this.ground.geometry;
+    const nx = segX + 1;
+    const camX = hf.cameraX ?? 0;
+    const camZ = hf.cameraZ ?? 0;
+    const radius = hf.rockRadius ?? 70;
+    const [minS, maxS] = hf.rockSize ?? [0.18, 1.4];
+
+    const heightAt = (x, z) => {
+      // 双线性采样：直接取格点会把石头浮在坡上（坡面是网格插值出来的）
+      const u = Math.max(0, Math.min(1, x / W + 0.5)) * segX;
+      const v = Math.max(0, Math.min(1, 0.5 - z / H)) * segY;
+      const ix = Math.min(segX - 1, Math.floor(u));
+      const iy = Math.min(segY - 1, Math.floor(v));
+      const fx = u - ix;
+      const fy = v - iy;
+      const y00 = geo.attributes.position.getY(iy * nx + ix);
+      const y10 = geo.attributes.position.getY(iy * nx + ix + 1);
+      const y01 = geo.attributes.position.getY((iy + 1) * nx + ix);
+      const y11 = geo.attributes.position.getY((iy + 1) * nx + ix + 1);
+      return y00 * (1 - fx) * (1 - fy) + y10 * fx * (1 - fy) + y01 * (1 - fx) * fy + y11 * fx * fy;
+    };
+
+    if (!this._rockLight) {
+      const dir = new THREE.DirectionalLight(new THREE.Color(hf.sunColor ?? this.cfg.sunColor ?? '#ffffff'), 2.4);
+      dir.position.copy(this.sunDir).multiplyScalar(1000);
+      this.scene.add(dir);
+      this.scene.add(new THREE.AmbientLight(new THREE.Color('#8e8676'), 0.30));
+      this._rockLight = dir;
+    }
+
+    const colors = (hf.rockColors ?? [
+      this.cfg.palette?.[2] ?? '#8a8078',
+      this.cfg.palette?.[0] ?? '#cfc9c0',
+      this.cfg.palette?.[3] ?? '#f0ece4',
+    ]).map((c) => new THREE.Color(c));
+
+    /* 三档粒径：碎石铺面、卵石、少量大块。只做一档会变成"一把金豆子"。
+       rMax 由 rockSize 的上下限给出，中间档按几何插值。 */
+    const classes = [
+      { n: Math.round(count * 0.68), rMin: minS, rMax: minS + (maxS - minS) * 0.12, inner: 0.5, seed: 3.1, shadow: false },
+      { n: Math.round(count * 0.26), rMin: minS + (maxS - minS) * 0.12, rMax: minS + (maxS - minS) * 0.45, inner: 2.0, seed: 7.7, shadow: true },
+      { n: Math.max(6, Math.round(count * 0.06)), rMin: minS + (maxS - minS) * 0.45, rMax: maxS, inner: 5.0, seed: 11.3, shadow: true },
+    ];
+
+    // 接触阴影：没有它石头就是"贴纸"，浮在地面上
+    const shadowGeo = new THREE.PlaneGeometry(1, 1);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: makeShadowTexture(),
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      color: new THREE.Color(0x000000),
+    });
+
+    const dummy = new THREE.Object3D();
+    this.detailRocks = new THREE.Group();
+    for (const cls of classes) {
+      if (cls.n <= 0) continue;
+      const rockGeo = makeRockGeometry(cls.seed, cls.rMin > 0.4 ? 0.34 : 0.26);
+      const mat = new THREE.MeshLambertMaterial({ flatShading: true, color: 0xffffff });
+      const mesh = new THREE.InstancedMesh(rockGeo, mat, cls.n);
+      mesh.frustumCulled = false;
+      const col = new THREE.Color();
+      for (let i = 0; i < cls.n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = cls.inner + Math.sqrt(Math.random()) * Math.max(0.1, radius - cls.inner);
+        const x = camX + Math.cos(a) * r;
+        const z = camZ + Math.sin(a) * r;
+        const s = cls.rMin + Math.pow(Math.random(), 1.6) * (cls.rMax - cls.rMin);
+        // 埋掉一部分，看起来是从风化层里长出来的；别埋太深，否则像贴片
+        dummy.position.set(x, heightAt(x, z) + s * 0.06, z);
+        dummy.rotation.set(Math.random() * 0.7, Math.random() * Math.PI * 2, Math.random() * 0.5);
+        dummy.scale.set(s * (0.85 + Math.random() * 0.4), s * (0.62 + Math.random() * 0.35), s * (0.8 + Math.random() * 0.45));
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        // 逐实例配色：同一档石头也要有深浅，否则一片塑料感
+        const c0 = colors[(Math.random() * colors.length) | 0];
+        const k = 0.72 + Math.random() * 0.5;
+        col.copy(c0).multiplyScalar(k);
+        mesh.setColorAt(i, col);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      this.detailRocks.add(mesh);
+
+      if (cls.shadow) {
+        const shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, cls.n);
+        shadows.frustumCulled = false;
+        const dm = new THREE.Matrix4();
+        const pos = new THREE.Vector3();
+        const q = new THREE.Quaternion();
+        const sc = new THREE.Vector3();
+        for (let i = 0; i < cls.n; i++) {
+          mesh.getMatrixAt(i, dm);
+          pos.setFromMatrixPosition(dm);
+          const sx = Math.hypot(dm.elements[0], dm.elements[1], dm.elements[2]);
+          const sz = Math.hypot(dm.elements[8], dm.elements[9], dm.elements[10]);
+          sc.set(sx * 2.6, 1, sz * 2.6);
+          // 贴地：抬 2 cm 防止 z-fighting，但别抬到能看出阴影"飘"起来
+          dm.compose(new THREE.Vector3(pos.x, heightAt(pos.x, pos.z) + 0.02, pos.z), q.identity(), sc);
+          shadows.setMatrixAt(i, dm);
+        }
+        shadows.instanceMatrix.needsUpdate = true;
+        this.detailRocks.add(shadows);
+      }
+    }
+    this.scene.add(this.detailRocks);
   }
 
   /* ---------- 远处的台地 ---------- */

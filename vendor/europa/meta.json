@@ -22,5 +22,8 @@
   "detailScale": 0.055,
   "microBump": 0.3,
   "ambient": 0.03,
-  "gain": 1.1
+  "gain": 1.1,
+  "normal": "europa_normal.png",
+  "ao": "europa_ao.jpg",
+  "normalStrength": 0.65
 }

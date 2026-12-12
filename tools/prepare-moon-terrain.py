@@ -87,6 +87,47 @@ def write_img(path: str, img: np.ndarray, params=None):
     buf.tofile(path)
 
 
+def bake_normal(dem: np.ndarray, width_m: float, height_m: float, strength: float = 1.0) -> np.ndarray:
+    """由 DEM 烘一张世界坐标法线图；比 512 网格的顶点法线细，近景才不是一块平板。"""
+    h = fill_nan(dem)
+    gh, gw = np.gradient(h)
+    # 行方向是向南（z 减小），所以 dh/dz = -dh/drow；法线 z 分量取 +dh/drow
+    cell_x = width_m / max(1, h.shape[1] - 1)
+    cell_z = height_m / max(1, h.shape[0] - 1)
+    nx = -gw / cell_x * strength
+    nz = gh / cell_z * strength
+    n = np.stack([nx, np.ones_like(nx), nz], axis=-1)
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
+    return ((n * 0.5 + 0.5) * 255).astype(np.uint8)
+
+
+def bake_ao(dem: np.ndarray, width_m: float, height_m: float, size: int = 1024) -> np.ndarray:
+    """地平线法 AO：从每个点向 8 个方向看，越高越暗。让坑缘/山脊有层叠关系。"""
+    h = fill_nan(dem)
+    h = cv2.resize(h, (size, size), interpolation=cv2.INTER_CUBIC)
+    cell_x = width_m / max(1, size - 1)
+    cell_z = height_m / max(1, size - 1)
+    grid_y, grid_x = np.mgrid[0:size, 0:size].astype(np.float32)
+    occ = np.zeros((size, size), np.float32)
+    dirs = [(1, 0), (0.707, 0.707), (0, 1), (-0.707, 0.707),
+            (-1, 0), (-0.707, -0.707), (0, -1), (0.707, -0.707)]
+    steps = 18
+    for dx, dz in dirs:
+        max_slope = np.zeros((size, size), np.float32)
+        for k in range(1, steps + 1):
+            mx = (grid_x + dx * k).astype(np.float32)
+            my = (grid_y + dz * k).astype(np.float32)
+            samp = cv2.remap(h, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            dist = k * math.hypot(cell_x * dx, cell_z * dz)
+            slope = (samp - h) / max(dist, 1e-6)
+            max_slope = np.maximum(max_slope, slope)
+        occ += np.clip(max_slope / 1.35, 0, 1)
+    ao = 1.0 - (occ / len(dirs)) * 0.9
+    ao = np.clip(ao, 0.18, 1.0)
+    ao8 = (ao * 255).astype(np.uint8)
+    return cv2.resize(ao8, (ALB_SIZE, ALB_SIZE), interpolation=cv2.INTER_CUBIC)
+
+
 def write_body(
     name: str,
     dem_crop: np.ndarray,
@@ -109,6 +150,7 @@ def write_body(
     micro_bump: float,
     ambient: float,
     gain: float,
+    normal_strength: float = 0.65,
 ):
     out_dir = os.path.join(OUT, name)
     os.makedirs(out_dir, exist_ok=True)
@@ -120,6 +162,13 @@ def write_body(
     dem8 = (dem8 * 255.0 + 0.5).astype(np.uint8)
     dem8 = cv2.resize(dem8, (OUT_SIZE, OUT_SIZE), interpolation=cv2.INTER_LINEAR)
     write_img(os.path.join(out_dir, f"{name}_dem.png"), dem8)
+
+    # 法线 + AO：都从同一份实测 DEM 烘出来，不是凭空画的噪声
+    normal = bake_normal(dem, width_m, height_m, strength=1.0)
+    normal = cv2.resize(normal, (ALB_SIZE, ALB_SIZE), interpolation=cv2.INTER_CUBIC)
+    write_img(os.path.join(out_dir, f"{name}_normal.png"), normal)
+    ao = bake_ao(dem, width_m, height_m)
+    write_img(os.path.join(out_dir, f"{name}_ao.jpg"), ao, [cv2.IMWRITE_JPEG_QUALITY, 90])
 
     alb = alb_crop.copy()
     alb[~np.isfinite(alb)] = np.nan
@@ -135,6 +184,8 @@ def write_body(
     meta = {
         "name": name,
         "dem": f"{name}_dem.png",
+        "normal": f"{name}_normal.png",
+        "ao": f"{name}_ao.jpg",
         "albedo": f"{name}_albedo.jpg",
         "widthM": round(width_m, 1),
         "heightM": round(height_m, 1),
@@ -153,6 +204,7 @@ def write_body(
         "microBump": micro_bump,
         "ambient": ambient,
         "gain": gain,
+        "normalStrength": normal_strength,
     }
     with open(os.path.join(out_dir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
@@ -385,6 +437,34 @@ def prepare_titan():
     )
 
 
+def polish_from_vendor():
+    """源数据已删时，用 vendor 里已归一化的 DEM 重烘法线/AO。"""
+    for name in ['io', 'europa', 'enceladus', 'titan']:
+        d = os.path.join(OUT, name)
+        meta_path = os.path.join(d, 'meta.json')
+        dem_path = os.path.join(d, f'{name}_dem.png')
+        if not (os.path.exists(meta_path) and os.path.exists(dem_path)):
+            print(f'[{name}] 缺 meta/dem，跳过')
+            continue
+        with open(meta_path, encoding='utf-8') as f:
+            meta = json.load(f)
+        dem8 = read(dem_path)
+        if dem8.ndim == 3:
+            dem8 = dem8[:, :, 0]
+        dem = meta['minM'] + (dem8 / 255.0) * (meta['maxM'] - meta['minM'])
+        normal = bake_normal(dem, meta['widthM'], meta['heightM'])
+        normal = cv2.resize(normal, (ALB_SIZE, ALB_SIZE), interpolation=cv2.INTER_CUBIC)
+        write_img(os.path.join(d, f'{name}_normal.png'), normal)
+        ao = bake_ao(dem, meta['widthM'], meta['heightM'])
+        write_img(os.path.join(d, f'{name}_ao.jpg'), ao, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        meta['normal'] = f'{name}_normal.png'
+        meta['ao'] = f'{name}_ao.jpg'
+        meta.setdefault('normalStrength', 0.65)
+        with open(meta_path, 'w', encoding='utf-8') as f:
+            json.dump(meta, f, ensure_ascii=False, indent=2)
+        print(f'[{name}] normal + ao 完成')
+
+
 def main():
     if not os.path.isdir(DATA):
         raise SystemExit(f"缺少 {DATA}，先把 DEM/影像下载到 .tmp/data/")
@@ -395,4 +475,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--maps-only":
+        sys.exit(polish_from_vendor())
     sys.exit(main())

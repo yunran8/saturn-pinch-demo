@@ -260,12 +260,18 @@ async function main() {
       ['titan', '?auto=mouse&nocalib=1&moon=titan&static=1'],
     ]) {
       await navigate(`${BASE}/${query}`, 3800);
+      // 真实地形要等 DEM/正射/细节贴图都 load 完才铺碎石（土卫六的正射最大）
+      for (let k = 0; k < 15; k++) {
+        if (await ev(`!!(__demo.grounds.get('${id}')?.detailRocks)`)) break;
+        await sleep(400);
+      }
       const info = await ev(`(() => ({
         body: document.body.className,
         badgeHidden: document.getElementById('terrainBadge').hidden,
         badgeTitle: document.getElementById('terrainBadgeTitle').textContent,
         badgeNote: document.getElementById('terrainBadgeNote').textContent,
         marks: [...document.querySelectorAll('#marks .mark')].length,
+        rockGroups: (__demo.grounds.get('${id}')?.detailRocks?.children.length ?? 0),
       }))()`);
       demResults[id] = info;
       report.checks[`dem_${id}`] = info;
@@ -372,6 +378,16 @@ async function main() {
       ['enceladus real DEM', demResults.enceladus?.body?.includes('ground') && demResults.enceladus?.badgeTitle?.includes('Cassini')],
       ['titan real DEM', demResults.titan?.body?.includes('ground') && demResults.titan?.badgeTitle?.includes('RADAR')],
       ['titan 4 marks', demResults.titan?.marks === 4],
+      ['io near-field rocks', (demResults.io?.rockGroups ?? 0) >= 3],
+      ['europa near-field rocks', (demResults.europa?.rockGroups ?? 0) >= 3],
+      ['enceladus near-field rocks', (demResults.enceladus?.rockGroups ?? 0) >= 3],
+      ['titan near-field rocks', (demResults.titan?.rockGroups ?? 0) >= 3],
+      [
+        'dem badge admits procedural fill',
+        ['io', 'europa', 'enceladus', 'titan'].every((id) =>
+          String(demResults[id]?.badgeNote ?? '').includes('程序化补足')
+        ),
+      ],
       ['moon no auto dossier', moonCard?.dossierOpen === false],
       ['moon 4 marks all clickable', (moonCard?.marks?.length ?? 0) === 4 && (moonCard?.marks ?? []).every((m) => m.type === 'BUTTON' && m.tag === '看资料')],
       ['moon source not Cassini', String(moonCard?.source ?? '').includes('NASA') && !String(moonCard?.source ?? '').includes('Cassini')],

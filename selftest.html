@@ -424,6 +424,29 @@ try {
       `缺配置：${badDEM.join(',') || '无'}`
     );
 
+    /* 电影近景模式：DEM 只给宏观形状，米级细节靠细节贴图 + 散石补；
+       配置里必须有细节层级，来源牌必须写明"程序化补足"，不能冒充实拍 */
+    const badCine = demBodies.filter((id) => {
+      const hf = L.GROUND_CFG[id]?.heightfield;
+      return (
+        !hf ||
+        !(hf.normal && hf.ao) ||
+        !(hf.normalStrength > 0) ||
+        !(hf.detailTile > 0) ||
+        !(hf.detailBump > 0) ||
+        !(hf.fineDetail > 0) ||
+        !(hf.rockCount > 0) ||
+        !hf.rockSize?.length ||
+        !hf.rockColors?.length ||
+        !/程序化补足/.test(hf.sourceNote ?? '')
+      );
+    });
+    assert(
+      '38h 四颗卫星地表都开启电影近景细节（法线/AO/颗粒/散石 + 程序化补足声明）',
+      badCine.length === 0,
+      `缺细节：${badCine.join(',') || '无'}`
+    );
+
     /* 火卫一是唯一用真实 USGS/ESA DEM 的地表：配置和来源必须对得上 */
     const hf = L.GROUND_CFG.phobos?.heightfield;
     assert(

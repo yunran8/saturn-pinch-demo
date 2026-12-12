@@ -22,5 +22,8 @@
   "detailScale": 0.065,
   "microBump": 0.34,
   "ambient": 0.05,
-  "gain": 1.25
+  "gain": 1.25,
+  "normal": "enceladus_normal.png",
+  "ao": "enceladus_ao.jpg",
+  "normalStrength": 0.65
 }
