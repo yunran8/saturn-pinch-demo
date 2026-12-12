@@ -139,6 +139,12 @@ const els = {
   insideClose: $('insideClose'),
   insideBody: $('insideBody'),
   insideNote: $('insideNote'),
+  note: $('note'),
+  noteClose: $('noteClose'),
+  noteEyebrow: $('noteEyebrow'),
+  noteTitle: $('noteTitle'),
+  noteBody: $('noteBody'),
+  noteSource: $('noteSource'),
 };
 
 /* ---------------- 全局错误可见化 ---------------- */
@@ -534,7 +540,7 @@ function layoutModal(kind) {
   else if (kind === 'density') layoutDensity();
 }
 
-const MODAL_KINDS = ['size', 'density', 'air', 'ring', 'inside', 'wind', 'orbit', 'moon'];
+const MODAL_KINDS = ['size', 'density', 'air', 'ring', 'inside', 'wind', 'orbit', 'moon', 'note'];
 
 function modalEl(kind) {
   if (kind === 'size') return els.compare;
@@ -544,7 +550,42 @@ function modalEl(kind) {
   if (kind === 'wind') return els.wind;
   if (kind === 'orbit') return els.orbit;
   if (kind === 'moon') return els.moonCard;
+  if (kind === 'note') return els.note;
   return els.inside;
+}
+
+/* 通用知识详情：没有专属浮层的标注（云顶 / 云下 / 深处 / 行星地表）都落到这里。
+   内容来自 planets.js 每条标注的 detail 数组，所以"每条标注都有详情"是数据保证的，
+   不是靠 UI 兜底。 */
+let noteMark = null;
+
+function buildNotePanel() {
+  const m = noteMark;
+  if (!m) return;
+  const where = [m.body, m.layer].filter(Boolean).join(' · ');
+  els.noteEyebrow.textContent = where ? `NOTE · ${where}` : 'NOTE';
+  els.noteTitle.textContent = m.label ?? '知识详情';
+  const frag = document.createDocumentFragment();
+  if (m.value) {
+    const v = document.createElement('p');
+    v.className = 'note-value';
+    v.textContent = m.value;
+    frag.append(v);
+  }
+  for (const line of m.detail ?? []) {
+    if (!line) continue;
+    const p = document.createElement('p');
+    p.className = 'note-line';
+    p.textContent = line;
+    frag.append(p);
+  }
+  els.noteBody.replaceChildren(frag);
+  els.noteSource.textContent = m.source ?? '数据：NASA NSSDCA 行星事实表 · 2025-03';
+}
+
+function openNote(mark, context = {}) {
+  noteMark = { ...context, ...mark };
+  openModal('note');
 }
 
 function openModal(kind) {
@@ -558,6 +599,7 @@ function openModal(kind) {
   else if (kind === 'wind') buildWindPanel(cardPlanet?.surface?.wind);
   else if (kind === 'orbit') buildOrbitPanel(groundMoon?.orbit);
   else if (kind === 'moon') buildMoonPanel(moonModalTarget ?? groundMoon);
+  else if (kind === 'note') buildNotePanel();
   else if (kind === 'size' || kind === 'density') prepareCompare(activePlanet || cardPlanet);
 
   const el = modalEl(kind);
@@ -609,6 +651,7 @@ for (const [section, btn] of [
   [els.orbit, els.orbitClose],
   [els.moonCard, els.moonCardClose],
   [els.inside, els.insideClose],
+  [els.note, els.noteClose],
 ]) {
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1148,19 +1191,28 @@ if (cardPlanet) buildSkyMoons(cardPlanet);
    手势模式下用准星压住它 + 捏合也能打开，所以留一份引用做命中测试。 */
 let markRows = [];
 
-function buildMarks(marks) {
+/* 标注所属的层与天体：详情浮层的抬头和来源按这个来，不用每条标注自己写一遍 */
+function markCtx(layer) {
+  const moon = groundPinned ? groundMoon : null;
+  const planet = activePlanet;
+  const source = planet?.source
+    ? `数据：${planet.source}${planet.sourceDate ? ' · ' + planet.sourceDate : ''}`
+    : '数据：NASA NSSDCA 行星事实表';
+  return { body: moon?.name ?? planet?.name ?? '', layer, source };
+}
+
+function buildMarks(marks, context = {}) {
   if (!marks) return;
   markRows = [];
   els.marks.replaceChildren(
     ...marks.map((m) => {
-      const kind = m.compare || null;
-      const el = document.createElement(kind ? 'button' : 'div');
-      el.className = `mark hide${kind ? ' mark-action' : ''}`;
+      // 没有专属浮层的标注一律落到通用知识详情：任何一条标注都能点开
+      const kind = m.compare || 'note';
+      const el = document.createElement('button');
+      el.className = 'mark hide mark-action';
       el.dataset.anchor = m.anchor;
-      if (kind) {
-        el.type = 'button';
-        el.setAttribute('aria-label', `${m.label}：${m.tag || '打开知识浮层'}`);
-      }
+      el.type = 'button';
+      el.setAttribute('aria-label', `${m.label}：${m.tag || (kind === 'note' ? '打开知识详情' : '打开知识浮层')}`);
 
       const dot = document.createElement('span');
       dot.className = 'm-dot';
@@ -1178,26 +1230,28 @@ function buildMarks(marks) {
       value.textContent = m.value;
       body.append(key, value);
 
-      if (kind) {
-        const tag = document.createElement('span');
-        tag.className = 'm-tag';
-        tag.textContent = m.tag || (kind === 'moon' ? '看资料' : '对比地球');
-        body.append(tag);
-        el.addEventListener('click', (e) => {
-          e.stopPropagation();
-          // 地表上的「看资料」永远指当前这颗卫星；土卫六用 titanMoon
-          if (kind === 'moon') {
-            openMoonCard(
-              viewMode === 'titan' ? titanMoon : groundMoon,
-              { label: m.label, value: m.value }
-            );
-            return;
-          }
-          openModal(kind);
-        });
-        // 按钮本身是 0×0 的锚点，命中测试要用里面那张卡片
-        markRows.push({ kind, el, body, focus: { label: m.label, value: m.value } });
-      }
+      const tag = document.createElement('span');
+      tag.className = 'm-tag';
+      tag.textContent = m.tag || (kind === 'moon' ? '看资料' : kind === 'note' ? '看详情' : '对比地球');
+      body.append(tag);
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        // 地表上的「看资料」永远指当前这颗卫星；土卫六用 titanMoon
+        if (kind === 'moon') {
+          openMoonCard(
+            viewMode === 'titan' ? titanMoon : groundMoon,
+            { label: m.label, value: m.value, detail: m.detail }
+          );
+          return;
+        }
+        if (kind === 'note') {
+          openNote(m, context);
+          return;
+        }
+        openModal(kind);
+      });
+      // 按钮本身是 0×0 的锚点，命中测试要用里面那张卡片
+      markRows.push({ kind, el, body, mark: m, context, focus: { label: m.label, value: m.value } });
 
       el.append(dot, line, body);
       return el;
@@ -1276,24 +1330,24 @@ function applyView(next) {
     if (isSaturn) {
       clouds.resize();
       clouds.activate();
-      buildMarks(activePlanet?.surface?.marks ?? []);
+      buildMarks(activePlanet?.surface?.marks ?? [], markCtx('近景'));
     } else if (CLOUD_CFG[activePlanet?.id]) {
       const d = getCloudDeck(activePlanet.id);
       d.resize();
       d.activate();
-      buildMarks(activePlanet?.cloudTop?.marks ?? []);
+      buildMarks(activePlanet?.cloudTop?.marks ?? [], markCtx('云顶'));
       surface.resize(); // 云顶和近景共用画布，尺寸要一致
     }
   } else if (next === 'below') {
     below.resize();
     below.activate();
-    buildMarks(activePlanet?.below?.marks ?? []);
+    buildMarks(activePlanet?.below?.marks ?? [], markCtx('云下'));
   } else if (next === 'under') {
     if (UNDER_CFG[activePlanet?.id]) {
       const u = getUnderCloud(activePlanet.id);
       u.resize();
       u.activate();
-      buildMarks(activePlanet?.cloudBelow?.marks ?? []);
+      buildMarks(activePlanet?.cloudBelow?.marks ?? [], markCtx('云下'));
       surface.resize();
     }
   } else if (next === 'deep') {
@@ -1301,7 +1355,7 @@ function applyView(next) {
     if (d) {
       d.resize();
       d.activate();
-      buildMarks(activePlanet?.deep?.marks ?? []);
+      buildMarks(activePlanet?.deep?.marks ?? [], markCtx('深处'));
       surface.resize();
     }
     if (els.specBadge) els.specBadge.hidden = false;
@@ -1332,7 +1386,7 @@ function applyView(next) {
           }
         }
       }
-      buildMarks(normalized);
+      buildMarks(normalized, markCtx('地表'));
     }
   } else if (next === 'titan' && titanMoon) {
     titan.resize();
@@ -1341,7 +1395,7 @@ function applyView(next) {
     const titanMarks = (titanMoon.surfaceMarks ?? []).map((m) => (
       m.compare ? m : { ...m, compare: 'moon', tag: '看资料' }
     ));
-    buildMarks(titanMarks);
+    buildMarks(titanMarks, markCtx('地表'));
   }
   // 真实数据来源牌：任意 DEM 地表 / 地球 360° / 地球真实云图
   if (els.terrainBadge) {
@@ -1582,7 +1636,16 @@ function buildMoonPanel(m) {
       label.textContent = moonCardFocus.label;
       const value = document.createElement('span');
       value.textContent = moonCardFocus.value || '';
-      els.moonFocus.replaceChildren(key, label, value);
+      const kids = [key, label, value];
+      // 这条标注自己的解释（planets.js 里的 detail），有就贴在下面
+      const lines = Array.isArray(moonCardFocus.detail) ? moonCardFocus.detail : [];
+      if (lines.length) {
+        const d = document.createElement('span');
+        d.className = 'mf-d';
+        d.textContent = lines.join(' ');
+        kids.push(d);
+      }
+      els.moonFocus.replaceChildren(...kids);
       els.moonFocus.hidden = false;
     } else {
       els.moonFocus.replaceChildren();
@@ -1825,6 +1888,8 @@ function gestureAction(pose) {
         if (row.kind === 'moon') {
           // 手势捏合和鼠标点击走同一个入口，否则会丢掉「刚才点的是哪一处」
           openMoonCard(viewMode === 'titan' ? titanMoon : groundMoon, row.focus);
+        } else if (row.kind === 'note') {
+          openNote(row.mark, row.context);
         } else {
           openModal(row.kind);
         }

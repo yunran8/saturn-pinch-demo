@@ -1,0 +1,18 @@
+{
+  "name": "phobos",
+  "title": "火卫一 · Stickney 坑",
+  "widthM": 23244,
+  "heightM": 15498,
+  "minM": -1545,
+  "maxM": 2448,
+  "centerM": 130,
+  "radiusM": 11100,
+  "normalStrength": 0.85,
+  "demSource": "Phobos_ME_HRSC_DEM_Global_2ppd.tif（USGS / ESA Mars Express，100 m/px）",
+  "imageSource": "Phobos_ME_SRC_Mosaic_Global_16ppd.tif（12 m/px）",
+  "productPage": "https://astrogeology.usgs.gov/search/map/phobos_mars_express_hrsc_dem_global_100m",
+  "crop": "Stickney 坑，120°×80°",
+  "note": "裁片与 vendor/phobos/phobos_dem.png 一一对应；数值与 js/layers.js 的 phobos 配置一致。",
+  "normal": "phobos_normal.png",
+  "ao": "phobos_ao.jpg"
+}

@@ -425,8 +425,10 @@ try {
     );
 
     /* 电影近景模式：DEM 只给宏观形状，米级细节靠细节贴图 + 散石补；
-       配置里必须有细节层级，来源牌必须写明"程序化补足"，不能冒充实拍 */
-    const badCine = demBodies.filter((id) => {
+       配置里必须有细节层级，来源牌必须写明"程序化补足"，不能冒充实拍。
+       火卫一是最早的实测地形，这一轮也接进了同一条管线。 */
+    const cineBodies = [...demBodies, 'phobos'];
+    const badCine = cineBodies.filter((id) => {
       const hf = L.GROUND_CFG[id]?.heightfield;
       return (
         !hf ||
@@ -442,9 +444,37 @@ try {
       );
     });
     assert(
-      '38h 四颗卫星地表都开启电影近景细节（法线/AO/颗粒/散石 + 程序化补足声明）',
+      '38h 五颗真实地形都开启电影近景细节（法线/AO/颗粒/散石 + 程序化补足声明）',
       badCine.length === 0,
       `缺细节：${badCine.join(',') || '无'}`
+    );
+
+    /* 每一条场景标注都必须能点开：要么有自己的浮层（compare），
+       要么带 detail 正文走通用知识详情。漏一条就是"点了没反应"。
+       只看各层的 marks；facts 是资料卡里的行，surfaceMarks 走卫星知识卡，
+       两者本来就不是"点了没反应"的标注。 */
+    const bareMarks = [];
+    const collectMarks = (obj, path) => {
+      if (!obj || typeof obj !== 'object') return;
+      if (Array.isArray(obj)) {
+        const isMarks = /\.marks$/.test(path) && obj.length &&
+          obj[0] && typeof obj[0] === 'object' && 'label' in obj[0] && 'value' in obj[0];
+        if (isMarks) {
+          for (const m of obj) {
+            if (!m.compare && !(Array.isArray(m.detail) && m.detail.length)) bareMarks.push(`${path}/${m.label}`);
+          }
+          return;
+        }
+        obj.forEach((v) => collectMarks(v, path));
+        return;
+      }
+      for (const [k, v] of Object.entries(obj)) collectMarks(v, `${path}.${k}`);
+    };
+    collectMarks(PLANET_LIST, '');
+    assert(
+      '38i 每条知识标注都能点开详情（有浮层或 detail 正文）',
+      bareMarks.length === 0,
+      `没详情：${bareMarks.slice(0, 6).join(', ') || '无'}（共 ${bareMarks.length} 条）`
     );
 
     /* 火卫一是唯一用真实 USGS/ESA DEM 的地表：配置和来源必须对得上 */

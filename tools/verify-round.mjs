@@ -251,6 +251,22 @@ async function main() {
     console.log('earthCloud:', JSON.stringify(earthCloud));
     await shot('earth-clouds.png');
 
+    // 4b2. 火卫一：最早的实测地形，这一轮也接进了电影近景管线
+    await navigate(`${BASE}/?auto=mouse&ground=phobos&static=1`, 3800);
+    for (let k = 0; k < 15; k++) {
+      if (await ev(`!!(__demo.grounds.get('phobos')?.detailRocks)`)) break;
+      await sleep(400);
+    }
+    const phobosDem = await ev(`(() => ({
+      body: document.body.className,
+      badgeTitle: document.getElementById('terrainBadgeTitle').textContent,
+      badgeNote: document.getElementById('terrainBadgeNote').textContent,
+      rockGroups: (__demo.grounds.get('phobos')?.detailRocks?.children.length ?? 0),
+    }))()`);
+    report.checks.phobos_dem = phobosDem;
+    console.log('phobosDem:', JSON.stringify(phobosDem));
+    await shot('phobos-surface.png');
+
     // 4b3. 四颗真实 DEM 地表：来源牌、可见标注、截图
     const demResults = {};
     for (const [id, query] of [
@@ -278,6 +294,39 @@ async function main() {
       console.log(`${id}Dem:`, JSON.stringify(info));
       await shot(`${id}-dem.png`);
     }
+
+    // 4b4. 通用知识详情：云顶的标注以前只是文字，点了没反应；现在每条都能点开正文
+    await navigate(`${BASE}/?auto=mouse&planet=jupiter&level=2&static=1`, 3600);
+    const noteBase = await ev(`(() => {
+      const marks = [...document.querySelectorAll('#marks .mark')];
+      return {
+        allButtons: marks.length > 0 && marks.every((m) => m.tagName === 'BUTTON'),
+        tags: marks.map((m) => m.querySelector('.m-tag')?.textContent ?? ''),
+        labels: marks.map((m) => m.querySelector('.m-k')?.textContent ?? ''),
+      };
+    })()`);
+    await ev(`(() => {
+      const m = [...document.querySelectorAll('#marks .mark')]
+        .find((x) => x.querySelector('.m-k')?.textContent === '大红斑');
+      m?.click();
+    })()`);
+    await sleep(500);
+    const noteOpen = await ev(`(() => ({
+      open: !document.getElementById('note').hidden,
+      title: document.getElementById('noteTitle').textContent,
+      eyebrow: document.getElementById('noteEyebrow').textContent,
+      value: document.querySelector('#noteBody .note-value')?.textContent ?? '',
+      lines: document.querySelectorAll('#noteBody .note-line').length,
+      source: document.getElementById('noteSource').textContent,
+    }))()`);
+    await shot('note-modal.png');
+    const noteClosed = await ev(`(() => {
+      document.getElementById('noteClose')?.click();
+      return document.getElementById('note').hidden;
+    })()`);
+    const noteCheck = { ...noteBase, ...noteOpen, closed: noteClosed };
+    report.checks.note_modal = noteCheck;
+    console.log('noteModal:', JSON.stringify(noteCheck));
 
     // 4c. 月球知识卡：落地自动亮小卡；地表最后一处「看资料」打开完整卡
     await navigate(`${BASE}/?auto=mouse&ground=moon&static=1`, 3800);
@@ -378,6 +427,19 @@ async function main() {
       ['enceladus real DEM', demResults.enceladus?.body?.includes('ground') && demResults.enceladus?.badgeTitle?.includes('Cassini')],
       ['titan real DEM', demResults.titan?.body?.includes('ground') && demResults.titan?.badgeTitle?.includes('RADAR')],
       ['titan 4 marks', demResults.titan?.marks === 4],
+      [
+        'all marks clickable with details',
+        noteCheck?.allButtons === true && (noteCheck?.tags ?? []).every((t) => t === '看详情'),
+      ],
+      [
+        'note modal opens with body',
+        noteCheck?.open === true &&
+          noteCheck?.title === '大红斑' &&
+          (noteCheck?.lines ?? 0) >= 1 &&
+          String(noteCheck?.source ?? '').includes('NSSDCA') &&
+          noteCheck?.closed === true,
+      ],
+      ['phobos near-field rocks', (phobosDem?.rockGroups ?? 0) >= 3],
       ['io near-field rocks', (demResults.io?.rockGroups ?? 0) >= 3],
       ['europa near-field rocks', (demResults.europa?.rockGroups ?? 0) >= 3],
       ['enceladus near-field rocks', (demResults.enceladus?.rockGroups ?? 0) >= 3],

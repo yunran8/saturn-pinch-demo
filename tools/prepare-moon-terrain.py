@@ -439,7 +439,7 @@ def prepare_titan():
 
 def polish_from_vendor():
     """源数据已删时，用 vendor 里已归一化的 DEM 重烘法线/AO。"""
-    for name in ['io', 'europa', 'enceladus', 'titan']:
+    for name in ['io', 'europa', 'enceladus', 'titan', 'phobos']:
         d = os.path.join(OUT, name)
         meta_path = os.path.join(d, 'meta.json')
         dem_path = os.path.join(d, f'{name}_dem.png')

@@ -228,6 +228,24 @@
   </div>
 </section>
 
+<!-- 通用知识详情：任意场景里点一条标注都落到这里（没有专属浮层的标注全走它） -->
+<section id="note" class="note" hidden aria-hidden="true" aria-modal="true" role="dialog"
+  aria-label="知识详情">
+  <div class="cmp-inner">
+    <header class="cmp-head">
+      <div>
+        <p class="cmp-eyebrow" id="noteEyebrow">NOTE</p>
+        <h2 class="cmp-title" id="noteTitle">知识详情</h2>
+      </div>
+      <button type="button" id="noteClose" class="cmp-close" aria-label="关闭">×</button>
+    </header>
+
+    <div class="note-body" id="noteBody"></div>
+
+    <p class="cmp-note" id="noteSource"></p>
+  </div>
+</section>
+
 <!-- 没有地面：往下一直是流体（点云下「没有地面」标注） -->
 <section id="inside" class="inside" hidden aria-hidden="true" aria-modal="true" role="dialog"
   aria-label="土星内部：为什么没有地面">

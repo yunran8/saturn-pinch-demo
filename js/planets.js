@@ -69,10 +69,10 @@ export const PLANETS = {
       en: 'MERCURIAN SURFACE',
       lead: '这里几乎没有大气：白天能把铅熔化，夜里冷到液氮都凝住。',
       marks: [
-        { anchor: 'sky', label: '天空', value: '纯黑 · 白天也看得见星' },
-        { anchor: 'haze', label: '日光', value: '太阳大 2.6 倍 · 亮 6.7 倍' },
-        { anchor: 'ground', label: '地表', value: '−173 ~ 427 °C' },
-        { anchor: 'far', label: '远处', value: '卡路里盆地 · 直径 1,550 km' },
+        { anchor: 'sky', label: '天空', value: '纯黑 · 白天也看得见星', detail: ["水星几乎没有大气，阳光不会被散射，所以白天抬头也是黑天，太阳旁边就能看见星。", "没有大气保温，同一块地面白天到 427 °C、夜里跌到 −173 °C。"] },
+        { anchor: 'haze', label: '日光', value: '太阳大 2.6 倍 · 亮 6.7 倍', detail: ["水星离太阳 0.39 AU，太阳视直径是地球看到的 2.6 倍，能流约 6.7 倍（9,083 W/m²）。", "没有大气削弱，直射光足以把铅熔化。"] },
+        { anchor: 'ground', label: '地表', value: '−173 ~ 427 °C', detail: ["自转 58.6 天、公转 88 天：一个太阳日约 176 个地球日，白天和黑夜各约 88 天。", "昼夜温差接近 600 °C，是太阳系里最极端的之一。"] },
+        { anchor: 'far', label: '远处', value: '卡路里盆地 · 直径 1,550 km', detail: ["卡路里盆地直径约 1,550 km，是水星最大的撞击构造之一。", "这次撞击还在对面震出\"怪异地形\"，说明它的岩石圈很薄。"] },
       ],
     },
 
@@ -141,10 +141,10 @@ export const PLANETS = {
       en: 'CLOUD TOPS',
       lead: '云顶是最像地球的一层：气压和温度都接近地面，但云是硫酸做的。',
       marks: [
-        { anchor: 'sky', label: '天空', value: '橙黄 · 看不见太阳' },
-        { anchor: 'band', label: '云层', value: '硫酸云滴 · 96.5% 二氧化碳' },
-        { anchor: 'sun', label: '高空风', value: '约 100 m/s · 4 天绕一圈' },
-        { anchor: 'low', label: '下方', value: '464 °C · 92 巴' },
+        { anchor: 'sky', label: '天空', value: '橙黄 · 看不见太阳', detail: ["硫酸云把阳光散射成均匀的橙黄色，看不到太阳圆面，也没有清楚的昼夜。", "云顶在 60 km 高处，气压和温度反而接近地球海平面。"] },
+        { anchor: 'band', label: '云层', value: '硫酸云滴 · 96.5% 二氧化碳', detail: ["大气 96.5% 是二氧化碳，云由硫酸液滴组成。", "这是\"温室失控\"的教科书案例：反射掉大部分阳光，地表仍有 464 °C。"] },
+        { anchor: 'sun', label: '高空风', value: '约 100 m/s · 4 天绕一圈', detail: ["云顶的风 4 天绕金星一圈，这叫\"超级自转\"，比行星本身自转（243 天）快几十倍。", "驱动机制至今没有完全解释清楚。"] },
+        { anchor: 'low', label: '下方', value: '464 °C · 92 巴', detail: ["往下 50 km，压强涨到 92 个大气压、温度 464 °C，探测器在表面最多坚持两小时。", "金星 7 号 1970 年软着陆，是第一个从金星表面传回数据的探测器。"] },
       ],
     },
 
@@ -153,10 +153,10 @@ export const PLANETS = {
       en: 'UNDER THE CLOUDS',
       lead: '穿下去就没有任何像地球的地方了：92 个大气压、464 摄氏度。',
       marks: [
-        { anchor: 'ceiling', label: '头顶', value: '硫酸云底 · 橙光' },
-        { anchor: 'deep', label: '下方', value: '92 巴 · 464 °C' },
-        { anchor: 'flash', label: '风', value: '近地面不到 1 m/s' },
-        { anchor: 'far', label: '地表', value: '约 90% 是火山岩平原' },
+        { anchor: 'ceiling', label: '头顶', value: '硫酸云底 · 橙光', detail: ["云层底部约 48–50 km，硫酸云在这里蒸发，往下是一层高温高压的\"空气\"。", "光被反复散射，整个天空是橙色的，几乎没有地平线。"] },
+        { anchor: 'deep', label: '下方', value: '92 巴 · 464 °C', detail: ["相当于地球海面下 900 米的压力，温度足以熔化铅。", "比离太阳更近的水星还热，全靠二氧化碳的温室效应。"] },
+        { anchor: 'flash', label: '风', value: '近地面不到 1 m/s', detail: ["和云顶的 100 m/s 相反，近地面风速不到 1 m/s，稠密的大气像糖浆。", "风虽慢，但大气密度是地球的 50 倍，推力的绝对值并不小。"] },
+        { anchor: 'far', label: '地表', value: '约 90% 是火山岩平原', detail: ["雷达测绘显示地表以玄武岩平原为主，已辨认出上千座火山，其中数百座可能仍活跃。", "没有液态水，岩石不风化，地貌主要靠火山和构造运动改写。"] },
       ],
     },
 
@@ -251,10 +251,10 @@ export const PLANETS = {
       en: 'EARTH SURFACE',
       lead: '太阳系里唯一表面有液态水海洋的行星，也是唯一有生命的地方。',
       marks: [
-        { anchor: 'sky', label: '天空', value: '蓝色 · 瑞利散射' },
-        { anchor: 'haze', label: '大气', value: '78% 氮 · 21% 氧' },
-        { anchor: 'ground', label: '地表', value: '平均 15 °C · 液态水' },
-        { anchor: 'far', label: '远处', value: '海洋覆盖 71%' },
+        { anchor: 'sky', label: '天空', value: '蓝色 · 瑞利散射', detail: ["氮气、氧气分子把短波蓝光散射得更强，所以天是蓝的、日落是红的。", "换一颗没有大气的星球（比如月球），白天抬头就是黑的。"] },
+        { anchor: 'haze', label: '大气', value: '78% 氮 · 21% 氧', detail: ["氮 78%、氧 21%，剩下 1% 是氩、二氧化碳和水汽。", "氧气是光合作用攒出来的：24 亿年前的\"大氧化事件\"改写了整颗星球。"] },
+        { anchor: 'ground', label: '地表', value: '平均 15 °C · 液态水', detail: ["全球平均 15 °C，刚好让水以液态存在——目前已知唯一做到这一点的行星。", "液态水、磁场、板块运动同时在场，才有能住人的表面。"] },
+        { anchor: 'far', label: '远处', value: '海洋覆盖 71%', detail: ["71% 的表面是海，平均深度 3.7 km，陆地只占 29%。", "从太空看地球是蓝的，原因就在这里。"] },
       ],
     },
 
@@ -263,10 +263,10 @@ export const PLANETS = {
       en: 'CLOUD TOPS',
       lead: '云是水汽凝结成的：从太空看，云层大约遮住地表的三分之二。',
       marks: [
-        { anchor: 'sky', label: '天空', value: '蓝 · 有卷云和积云' },
-        { anchor: 'band', label: '云层', value: '水汽凝结 · 覆盖约 67%' },
-        { anchor: 'sun', label: '光', value: '太阳光穿过大气被散开' },
-        { anchor: 'low', label: '下方', value: '地表 15 °C · 71% 是海' },
+        { anchor: 'sky', label: '天空', value: '蓝 · 有卷云和积云', detail: ["云顶的天空比地面更深蓝，少了气溶胶的散射；卷云在 8–12 km 高空飘。", "云的形状记录着当时的上升气流，是\"看得见的天气\"。"] },
+        { anchor: 'band', label: '云层', value: '水汽凝结 · 覆盖约 67%', detail: ["任一时刻约 2/3 的地表被云盖住，云的多少直接改变地球的反照率。", "云顶反射阳光，也像被子一样留住地面热量，两个方向都在起作用。"] },
+        { anchor: 'sun', label: '光', value: '太阳光穿过大气被散开', detail: ["阳光被大气分子散射，天空因此发亮；云层再把一部分反射回太空。", "厚云能反射掉 70–90% 的入射光，这就是阴天凉快的原因。"] },
+        { anchor: 'low', label: '下方', value: '地表 15 °C · 71% 是海', detail: ["从 10 km 高的云顶往下看，海洋占七成，陆地被云影切成碎片。", "云和地表之间这 10 km 空气，正是所有天气发生的地方。"] },
       ],
     },
 
@@ -391,10 +391,10 @@ export const PLANETS = {
       en: 'MARTIAN SURFACE',
       lead: '脚下是含氧化铁的沙尘，天是黄褐色的——不是滤镜，是尘埃在散射阳光。',
       marks: [
-        { anchor: 'sky', label: '天空', value: '黄褐色 · 日落偏蓝' },
-        { anchor: 'haze', label: '大气', value: '95.3% 二氧化碳 · 6 毫巴' },
-        { anchor: 'ground', label: '地表', value: '平均 −65 °C · 高氯酸盐土壤' },
-        { anchor: 'far', label: '远处', value: '奥林帕斯山 21.9 km（太阳系最高）' },
+        { anchor: 'sky', label: '天空', value: '黄褐色 · 日落偏蓝', detail: ["火星大气里悬浮的尘埃把光散射成黄褐色；日落时尘埃挡掉红光，太阳附近反而偏蓝。", "大气只有 6 毫巴，是地球的 0.6%。"] },
+        { anchor: 'haze', label: '大气', value: '95.3% 二氧化碳 · 6 毫巴', detail: ["95.3% 是二氧化碳，压强只有 6 毫巴，液态水会立刻沸腾蒸发。", "但风足以卷起全球性沙尘暴，一刮就是几个月。"] },
+        { anchor: 'ground', label: '地表', value: '平均 −65 °C · 高氯酸盐土壤', detail: ["土壤含高氯酸盐，对微生物有毒，也把水锁在盐里。", "平均 −65 °C：赤道正午能到 20 °C，夜里又跌到 −70 °C。"] },
+        { anchor: 'far', label: '远处', value: '奥林帕斯山 21.9 km（太阳系最高）', detail: ["奥林帕斯山高 21.9 km，是珠峰的 2.4 倍，底座有整个法国那么大。", "火星重力小、又没有板块运动，火山才能一直长高。"] },
       ],
     },
     source: 'NASA NSSDCA',
@@ -549,10 +549,10 @@ export const PLANETS = {
       en: 'CLOUD TOPS',
       lead: '你脚下没有地面：云带是氨冰晶，风一直沿东西方向吹。',
       marks: [
-        { anchor: 'sky', label: '天空', value: '米黄 · 氨冰晶反射' },
-        { anchor: 'band', label: '云带', value: '风速约 150 m/s · 东西向' },
-        { anchor: 'sun', label: '温度', value: '1 巴处 −108 °C' },
-        { anchor: 'low', label: '大红斑', value: '约 1.6 万 km 宽' },
+        { anchor: 'sky', label: '天空', value: '米黄 · 氨冰晶反射', detail: ["云顶主要由氨冰晶组成，所以是米黄色；不同高度的云叠出棕、白、橙的条带。", "这里没有固体表面，\"云顶\"指的是 1 巴等压面。"] },
+        { anchor: 'band', label: '云带', value: '风速约 150 m/s · 东西向', detail: ["东西向的急流把云拉成条带，相邻条带风向相反，形成强烈的剪切。", "条带颜色不同，说明它们来自不同深度、成分也不一样。"] },
+        { anchor: 'sun', label: '温度', value: '1 巴处 −108 °C', detail: ["1 巴处约 −108 °C，比地球冷得多，却比\"理论温度\"高。", "木星辐射出的热量约是它从太阳收到的 1.7 倍，内部还在放热。"] },
+        { anchor: 'low', label: '大红斑', value: '约 1.6 万 km 宽', detail: ["大红斑是一场反气旋风暴，宽约 1.6 万公里，比整个地球还大。", "它至少存在了 190 年，近几十年一直在缩小。"] },
       ],
     },
 
@@ -561,10 +561,10 @@ export const PLANETS = {
       en: 'UNDER THE CLOUDS',
       lead: '往下不是岩石，是越来越密的氢；到深处，氢被压成能导电的金属。',
       marks: [
-        { anchor: 'ceiling', label: '头顶', value: '氨冰云底' },
-        { anchor: 'deep', label: '深处', value: '氢逐渐变成金属氢' },
-        { anchor: 'flash', label: '闪电', value: '旅行者 / 伽利略记录到' },
-        { anchor: 'far', label: '底部', value: '压力超过 1,000 巴' },
+        { anchor: 'ceiling', label: '头顶', value: '氨冰云底', detail: ["穿到云底，头顶是褐色的氨冰云，光从上面透下来是暗淡的棕橙。", "这里氨冰、硫化氢铵和水滴混在一起，湍流最剧烈。"] },
+        { anchor: 'deep', label: '深处', value: '氢逐渐变成金属氢', detail: ["往下压力超过 100 万巴，氢变成能导电的\"金属氢\"。", "这一层的流动产生了木星最强的磁场。"] },
+        { anchor: 'flash', label: '闪电', value: '旅行者 / 伽利略记录到', detail: ["旅行者 1 号 1979 年首次记录到木星闪电，伽利略号后来拍到闪电照亮云层的照片。", "放电能量比地球强得多，说明这里的对流非常剧烈。"] },
+        { anchor: 'far', label: '底部', value: '压力超过 1,000 巴', detail: ["1,000 巴已经是很深的地方，再往下没有\"底\"，只有越来越稠密的流体。", "1995 年伽利略投下的探测器在这里传回 57 分钟数据，就被压毁了。"] },
       ],
     },
 
@@ -574,10 +574,10 @@ export const PLANETS = {
       en: 'JUPITER INTERIOR',
       lead: '太阳系最大的行星，内部压力能把氢压成金属。',
       marks: [
-        { anchor: 'top', label: '云顶', value: '1 巴处 −108 °C' },
-        { anchor: 'mid', label: '氢层', value: '89.8% 氢 · 10.2% 氦' },
-        { anchor: 'low', label: '金属氢', value: '半径的 0.8 以内' },
-        { anchor: 'core', label: '核心', value: '约 10–25 个地球质量（模型估算）' },
+        { anchor: 'top', label: '云顶', value: '1 巴处 −108 °C', detail: ["云顶是 1 巴等压面，−108 °C；再往下 100 km，温度升到上千度。", "没有明确的地面，只有连续过渡的流体。"] },
+        { anchor: 'mid', label: '氢层', value: '89.8% 氢 · 10.2% 氦', detail: ["大气约 89.8% 氢、10.2% 氦，和太阳的成分很接近。", "越往深处密度越大，但不存在一个明确的\"液面\"。"] },
+        { anchor: 'low', label: '金属氢', value: '半径的 0.8 以内', detail: ["在约 0.8 个木星半径以内，氢被压成导电的金属态。", "这一层对流是木星磁场的发电机。"] },
+        { anchor: 'core', label: '核心', value: '约 10–25 个地球质量（模型估算）', detail: ["核心质量估计 10–25 个地球质量，可能是被压碎的岩石和冰。", "朱诺号的引力场测量更支持\"弥散核心\"，而不是一个硬球。"] },
       ],
     },
 
@@ -727,10 +727,10 @@ export const PLANETS = {
       en: 'CLOUD TOPS',
       lead: '淡淡的青色来自甲烷：它吸收红光，把剩下的蓝绿反回来。',
       marks: [
-        { anchor: 'sky', label: '天空', value: '淡青 · 甲烷吸红光' },
-        { anchor: 'band', label: '云带', value: '几乎没有特征的霾层' },
-        { anchor: 'sun', label: '温度', value: '1 巴处 −197 °C' },
-        { anchor: 'low', label: '自转', value: '倾角 97.8° · 躺着转' },
+        { anchor: 'sky', label: '天空', value: '淡青 · 甲烷吸红光', detail: ["甲烷吸收红光，剩下的蓝绿光被散射，所以整颗星是淡青色。", "它比海王星浅，因为大气里悬浮着更多雾霾。"] },
+        { anchor: 'band', label: '云带', value: '几乎没有特征的霾层', detail: ["1986 年旅行者 2 号只看到一片平滑的蓝，几乎找不到云带。", "哈勃后来拍到一些亮斑，说明季节变化确实在起作用。"] },
+        { anchor: 'sun', label: '温度', value: '1 巴处 −197 °C', detail: ["1 巴处约 −197 °C，天王星大气是太阳系里测得最冷的（最低到 −224 °C）。", "它比海王星离太阳更近却更冷，多出来的热量不知去哪了。"] },
+        { anchor: 'low', label: '自转', value: '倾角 97.8° · 躺着转', detail: ["自转轴几乎躺平，一个极地会连续 42 年白天、42 年黑夜。", "这种倾角很可能来自早期一次巨大撞击。"] },
       ],
     },
 
@@ -739,10 +739,10 @@ export const PLANETS = {
       en: 'UNDER THE CLOUDS',
       lead: '冰巨星的意思不是全是冰：水、氨、甲烷的高温高压流体占了大半。',
       marks: [
-        { anchor: 'ceiling', label: '头顶', value: '甲烷冰晶云底' },
-        { anchor: 'deep', label: '深处', value: '水、氨、甲烷的冰幔' },
-        { anchor: 'flash', label: '闪电', value: '至今没有直接观测到' },
-        { anchor: 'far', label: '底部', value: '没有固体表面' },
+        { anchor: 'ceiling', label: '头顶', value: '甲烷冰晶云底', detail: ["云底是甲烷冰晶，往下很快就进入\"热气腾腾\"的冰幔。", "天王星云层很薄，穿过去几乎没有阻力感。"] },
+        { anchor: 'deep', label: '深处', value: '水、氨、甲烷的冰幔', detail: ["地幔是水、氨、甲烷在高温高压下的流体，既不是冰，也不是普通液体。", "这种超临界流体能导电，可能产生它的磁场。"] },
+        { anchor: 'flash', label: '闪电', value: '至今没有直接观测到', detail: ["旅行者 2 号没看到闪电，地面望远镜也没有确证。", "但射电观测有可疑的放电信号，可能被深层大气挡住了。"] },
+        { anchor: 'far', label: '底部', value: '没有固体表面', detail: ["没有固体表面，往下只有越来越稠密的流体。", "所谓\"表面\"只是 1 巴等压面，是气压刻度，不是地面。"] },
       ],
     },
 
@@ -752,10 +752,10 @@ export const PLANETS = {
       en: 'URANUS INTERIOR',
       lead: '冰巨星：水、氨、甲烷在高温高压下是流体，不是冰块。',
       marks: [
-        { anchor: 'top', label: '云顶', value: '甲烷霾 · 1 巴处 −197 °C' },
-        { anchor: 'mid', label: '冰幔', value: '水 / 氨 / 甲烷流体' },
-        { anchor: 'low', label: '深处', value: '压力升高，分子被拆开' },
-        { anchor: 'core', label: '核心', value: '岩石核心 · 不到 1 个地球质量' },
+        { anchor: 'top', label: '云顶', value: '甲烷霾 · 1 巴处 −197 °C', detail: ["云顶的\"云\"主要是甲烷霾，1 巴处约 −197 °C。", "再往下温度迅速升高，几百公里后就没有\"云\"这个概念了。"] },
+        { anchor: 'mid', label: '冰幔', value: '水 / 氨 / 甲烷流体', detail: ["冰幔由水、氨、甲烷组成，压强把它们挤成超临界流体。", "它占整颗星的大部分体积，也是天王星密度偏低的原因。"] },
+        { anchor: 'low', label: '深处', value: '压力升高，分子被拆开', detail: ["越深压强越大，水分子、甲烷分子会被拆开、重组。", "这里可能出现\"钻石雨\"：碳被压成金刚石往下沉。"] },
+        { anchor: 'core', label: '核心', value: '岩石核心 · 不到 1 个地球质量', detail: ["核心是岩石和冰的混合物，质量不到 1 个地球。", "相比木星、土星，它的核心占整颗星的比例大得多。"] },
       ],
     },
 
@@ -886,10 +886,10 @@ export const PLANETS = {
       en: 'CLOUD TOPS',
       lead: '太阳系风速纪录保持者：云顶的风最快到 580 米每秒。',
       marks: [
-        { anchor: 'sky', label: '天空', value: '深蓝 · 甲烷吸红光' },
-        { anchor: 'band', label: '云带', value: '最高 580 m/s · 太阳系最快' },
-        { anchor: 'sun', label: '温度', value: '1 巴处 −201 °C' },
-        { anchor: 'low', label: '风暴', value: '大暗斑 · 1989 年拍到' },
+        { anchor: 'sky', label: '天空', value: '深蓝 · 甲烷吸红光', detail: ["甲烷吸收红光，大气又比天王星透明，所以是更深的蓝。", "蓝色里还混着一种尚未确认的\"暗色物质\"。"] },
+        { anchor: 'band', label: '云带', value: '最高 580 m/s · 太阳系最快', detail: ["风速最高约 580 m/s（2,100 km/h），是太阳系已知最快的风。", "风比行星自转还快，能量来自内部热源，不是阳光。"] },
+        { anchor: 'sun', label: '温度', value: '1 巴处 −201 °C', detail: ["1 巴处约 −201 °C，比天王星略暖，说明它内部还在放热。", "它离太阳 30 AU，阳光强度只有地球的 1/900。"] },
+        { anchor: 'low', label: '风暴', value: '大暗斑 · 1989 年拍到', detail: ["旅行者 2 号 1989 年拍到\"大暗斑\"，几年后哈勃再看已经消失。", "这类风暴寿命只有几年，不像木星大红斑那样持久。"] },
       ],
     },
 
@@ -898,10 +898,10 @@ export const PLANETS = {
       en: 'UNDER THE CLOUDS',
       lead: '它离太阳最远，却比天王星热：内部有热源，辐射出去的能量比收到的多。',
       marks: [
-        { anchor: 'ceiling', label: '头顶', value: '甲烷冰云底' },
-        { anchor: 'deep', label: '深处', value: '内部热源 · 辐射是吸收的 2.6 倍' },
-        { anchor: 'flash', label: '风', value: '高纬度 400 m/s 以上' },
-        { anchor: 'far', label: '底部', value: '没有固体表面' },
+        { anchor: 'ceiling', label: '头顶', value: '甲烷冰云底', detail: ["甲烷冰云下面是更稠密的氢氦大气，光几乎透不进来。", "这里的\"空气\"密度已经接近地球海水的量级。"] },
+        { anchor: 'deep', label: '深处', value: '内部热源 · 辐射是吸收的 2.6 倍', detail: ["海王星辐射出的能量约是它从太阳吸收的 2.6 倍。", "这股内部热流正是风速能到 580 m/s 的能量来源。"] },
+        { anchor: 'flash', label: '风', value: '高纬度 400 m/s 以上', detail: ["高纬度地区风速常年在 400 m/s 以上，方向随纬度改变。", "和木星一样，风的方向由深层流体和自转共同决定。"] },
+        { anchor: 'far', label: '底部', value: '没有固体表面', detail: ["没有固体表面，往下只有越来越稠密的流体。", "\"表面\"是 1 巴等压面，一个气压刻度而已。"] },
       ],
     },
 
@@ -911,10 +911,10 @@ export const PLANETS = {
       en: 'NEPTUNE INTERIOR',
       lead: '它自己发热：辐射出去的能量约为吸收太阳能的 2.6 倍。',
       marks: [
-        { anchor: 'top', label: '云顶', value: '甲烷冰云 · 1 巴处 −201 °C' },
-        { anchor: 'mid', label: '冰幔', value: '水 / 氨 / 甲烷流体' },
-        { anchor: 'low', label: '深处', value: '内部热源持续加热' },
-        { anchor: 'core', label: '核心', value: '岩石核心 · 约 1 个地球质量' },
+        { anchor: 'top', label: '云顶', value: '甲烷冰云 · 1 巴处 −201 °C', detail: ["云顶是甲烷冰晶，1 巴处约 −201 °C。", "从云顶往下 1,000 km，温度就能升到上千度。"] },
+        { anchor: 'mid', label: '冰幔', value: '水 / 氨 / 甲烷流体', detail: ["冰幔是水、氨、甲烷的超临界流体，可能还混着离子化的水。", "这层\"热冰\"能导电，是海王星磁场的来源。"] },
+        { anchor: 'low', label: '深处', value: '内部热源持续加热', detail: ["内部热源让海王星比天王星活跃得多：有风暴、有云带、有高速风。", "热源本身是什么（潮汐？放射性？残余热量？）还没有定论。"] },
+        { anchor: 'core', label: '核心', value: '岩石核心 · 约 1 个地球质量', detail: ["核心约 1 个地球质量，由岩石和冰组成。", "它的质量占整颗星的比例，比木星、土星都高。"] },
       ],
     },
 
@@ -982,10 +982,10 @@ export const PLANETS = {
       en: 'SATURN INTERIOR',
       lead: '没有地面可以站：往下只有越来越密的氢，直到它变成能导电的金属。',
       marks: [
-        { anchor: 'top', label: '云顶', value: '氨冰云 · 1–1.5 巴' },
-        { anchor: 'mid', label: '氢层', value: '氢氦流体 · 越深越密' },
-        { anchor: 'low', label: '金属氢', value: '氢被压成导电态' },
-        { anchor: 'core', label: '核心', value: '岩石与冰 · 约 15 个地球质量' },
+        { anchor: 'top', label: '云顶', value: '氨冰云 · 1–1.5 巴', detail: ["云顶是氨冰云，1–1.5 巴，约 −139 °C。", "往下 1,000 km 温度升到几千度，没有明确的地面。"] },
+        { anchor: 'mid', label: '氢层', value: '氢氦流体 · 越深越密', detail: ["大气 96.3% 氢、3.25% 氦，比木星\"缺氦\"。", "氦在深处凝成液滴下沉（\"氦雨\"），释放的能量让土星比预期更亮。"] },
+        { anchor: 'low', label: '金属氢', value: '氢被压成导电态', detail: ["压强足够大时氢变成导电的金属态，这一层流动产生磁场。", "土星磁场几乎和自转轴对齐，这在行星里很罕见。"] },
+        { anchor: 'core', label: '核心', value: '岩石与冰 · 约 15 个地球质量', detail: ["核心约 15 个地球质量，由岩石和冰组成，外面包着金属氢。", "它的质量只有木星的三分之一，半径却有木星的 84%——土星更\"虚\"。"] },
       ],
     },
 
@@ -1001,7 +1001,7 @@ export const PLANETS = {
       marks: [
         { anchor: 'ring', label: '光环', value: '水冰碎块 · 厚 5–30 米', compare: 'ring' },
         { anchor: 'wind', label: '风速', value: '最高 400 m/s', compare: 'wind' },
-        { anchor: 'temp', label: '云顶温度', value: '−139 °C（1 巴）' },
+        { anchor: 'temp', label: '云顶温度', value: '−139 °C（1 巴）', detail: ["土星云顶 1 巴处约 −139 °C，比木星冷，因为离太阳更远。", "它辐射出的热量约是吸收的 1.8 倍，内部还在缓慢收缩放热。"] },
         { anchor: 'air', label: '大气', value: '96.3% 氢 · 3.25% 氦', compare: 'air' },
       ],
 
@@ -1062,10 +1062,10 @@ export const PLANETS = {
       title: '云层之下',
       en: 'UNDER THE CLOUDS',
       marks: [
-        { anchor: 'layers', label: '云层结构', value: '氨冰 1–1.5 巴 · 硫化氢铵 3–4 巴' },
-        { anchor: 'deck', label: '所处气压', value: '约 2 巴 · 温度随深度上升' },
-        { anchor: 'wind', label: '高速风', value: '云顶可达 400 m/s' },
-        { anchor: 'flash', label: '闪电', value: '卡西尼记录到静电放电（SED）' },
+        { anchor: 'layers', label: '云层结构', value: '氨冰 1–1.5 巴 · 硫化氢铵 3–4 巴', detail: ["氨冰云在 1–1.5 巴，下面是硫化氢铵云（3–4 巴），再往下是水云。", "三种云叠在一起，就是照片里那些层次分明的条纹。"] },
+        { anchor: 'deck', label: '所处气压', value: '约 2 巴 · 温度随深度上升', detail: ["这里约 2 巴，温度比云顶高几十度；往下每 100 km 还在继续升温。", "云层分界由化学决定：气压到某个值，某种化合物就凝结。"] },
+        { anchor: 'wind', label: '高速风', value: '云顶可达 400 m/s', detail: ["赤道急流可达 400 m/s，比地球最强台风快 4 倍。", "风速随深度衰减，到 10 巴以下几乎为零。"] },
+        { anchor: 'flash', label: '闪电', value: '卡西尼记录到静电放电（SED）', detail: ["卡西尼记录到\"静电放电\"（SED）的射电信号，平均每秒几次。", "土星闪电比地球强上千倍，说明水云层里在剧烈翻腾。"] },
         { anchor: 'nope', label: '没有地面', value: '再往下是氢流体，直至金属氢', compare: 'inside' },
       ],
 

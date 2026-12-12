@@ -174,7 +174,9 @@ const GROUND_FRAG = /* glsl */ `
   vec3 detailNormal(vec2 p) {
     vec3 n1 = texture2D(uDetailNrm, p / uDetailTile).xyz * 2.0 - 1.0;
     vec3 n2 = texture2D(uDetailNrm, p / (uDetailTile * 3.7) + vec2(0.37, 0.71)).xyz * 2.0 - 1.0;
-    vec3 n3 = texture2D(uDetailNrm, p / (uDetailTile * 13.0) + vec2(0.63, 0.21)).xyz * 2.0 - 1.0;
+    // 第三层转 38°：平铺纹理在掠射角下会拖成一条条平行条纹，转一下打散
+    mat2 rot = mat2(0.788, 0.616, -0.616, 0.788);
+    vec3 n3 = texture2D(uDetailNrm, (rot * p) / (uDetailTile * 13.0) + vec2(0.63, 0.21)).xyz * 2.0 - 1.0;
     return n1 * 0.55 + n2 * 0.5 + n3 * 0.42;
   }
 
@@ -227,7 +229,8 @@ const GROUND_FRAG = /* glsl */ `
     /* 颗粒明暗：两层贴图叠加（近处砾石 + 中距离碎石斑），
        只乘一层的话近处像砂纸、远处一片死板。 */
     float g1 = texture2D(uDetailAlb, p / uDetailTile).r;
-    float g2 = texture2D(uDetailAlb, p / (uDetailTile * 4.3) + vec2(0.29, 0.58)).r;
+    mat2 grot = mat2(0.707, 0.707, -0.707, 0.707);
+    float g2 = texture2D(uDetailAlb, (grot * p) / (uDetailTile * 4.3) + vec2(0.29, 0.58)).r;
     float grain = mix(g1, g2, 0.45);
     /* 冰原 / 硫磺平原的"大特征"：
        木卫二靠褐色冰裂纹识别，木卫一靠暗色火山斑识别。
@@ -774,7 +777,8 @@ export class GroundScene {
    */
   _buildPanorama() {
     const pano = this.cfg.panorama;
-    const geo = new THREE.SphereGeometry(300000, 64, 40);
+    // 96×64：全景纹理在水平方向被拉得很开，段数不够时地平线附近会有折线
+    const geo = new THREE.SphereGeometry(300000, 96, 64);
     const mat = new THREE.MeshBasicMaterial({
       side: THREE.BackSide,
       toneMapped: false,
@@ -794,7 +798,7 @@ export class GroundScene {
       t.colorSpace = THREE.SRGBColorSpace;
       t.wrapS = THREE.ClampToEdgeWrapping;
       t.wrapT = THREE.ClampToEdgeWrapping;
-      t.anisotropy = 8;
+      t.anisotropy = 16;
       mat.map = t;
       mat.needsUpdate = true;
     });
@@ -1378,7 +1382,8 @@ export class GroundScene {
         const sink = -s * (0.18 + Math.random() * 0.30);
         dummy.position.set(Math.cos(a) * rr, sink, Math.sin(a) * rr);
         dummy.rotation.set(Math.random() * 0.6, Math.random() * Math.PI * 2, Math.random() * 0.6);
-        dummy.scale.set(s * (0.8 + Math.random() * 0.5), s * (0.6 + Math.random() * 0.6), s);
+        // 竖直方向别再压扁：压太狠石头会变成"薯片"，近看立刻穿帮
+        dummy.scale.set(s * (0.8 + Math.random() * 0.5), s * (0.78 + Math.random() * 0.5), s);
         dummy.updateMatrix();
         inst.setMatrixAt(i, dummy.matrix);
         tints[i] = Math.random();
